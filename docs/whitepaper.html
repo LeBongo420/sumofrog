@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SUMO FROG ($SUMO) whitepaper (draft)</title>
+<title>SUMO FROG ($SUMO) whitepaper</title>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -59,20 +59,20 @@ footer { padding:16px 36px 24px; border-top:4px solid var(--magenta); color:var(
 <main>
 <img class="logo" src="sumo_logo.png" alt="The $SUMO token: a dark navy coin with a teal-to-purple rim and a cream sumo belt knot." width="128" height="128">
 <h1>SUMO FROG ($SUMO)</h1>
-<h3>A small proof-of-work coin on Solana. The frog you mine.</h3>
-<p><strong>Draft, 1 November 2026; revised 12 November 2026.</strong> Author: <a href="https://x.com/lebongo420">lebongo420</a></p>
+<h3>A fair-launch proof-of-work token on Solana. The frog you mine.</h3>
+<p><strong>Last updated 12 November 2026.</strong> Author: <a href="https://x.com/lebongo420">lebongo420</a></p>
 <blockquote>
-<p><strong>Test-network notice.</strong> $SUMO currently lives on <strong>Solana's public devnet</strong>.
-Test SUMO is a <strong>worthless test token</strong>. It cannot be bought or sold, and
+<p><strong>Currently on devnet.</strong> $SUMO currently lives on <strong>Solana's public devnet</strong>.
+Test SUMO has <strong>no monetary value</strong>. It cannot be bought or sold, and
 it will never carry over to any later network.</p>
 </blockquote>
 <hr />
 <h2>1. What it is</h2>
-<p>Sumo Frog is a hobby and learning project: a token that anyone can earn by doing a little work
-with their own computer, under rules written down in advance. The idea is borrowed openly from
-Bitcoin. The mascot is an 8-bit sumo frog.</p>
-<p>There is no company, no team allocation, no sale and no roadmap of promises. There is a program,
-a set of rules, and whoever chooses to mine.</p>
+<p>Sumo Frog is a fair-launch, proof-of-work token on Solana. Anyone can earn SUMO by mining on
+their own computer, under rules published in advance. The design follows Bitcoin's model.
+The mascot is an 8-bit sumo frog.</p>
+<p>There is no company, no team allocation, no token sale and no roadmap of promised returns. There is a program,
+a published set of rules, and whoever chooses to mine.</p>
 <h2>2. How a block is found</h2>
 <p>The program keeps one <strong>challenge</strong>, a 32-byte random-looking value.</p>
 <ol>
@@ -224,20 +224,21 @@ small transaction fees in SOL. There is no faucet there. On Solana devnet, get f
 https://faucet.solana.com.</p>
 <h2>9. Risks and limits</h2>
 <ul>
-<li>The code is a hobby project. It has been tested, including automated random-input testing,
-  and reviewed by AI tools, but it has not had a paid professional audit. Bugs found after the
-  upgrade key is given up can never be fixed.</li>
+<li>The code has been tested, including automated random-input testing, and reviewed with AI
+  tools, but it has not had a paid professional audit. Bugs found after the upgrade key is
+  given up cannot be fixed.</li>
 <li>Faster hardware wins more often. Specialised hardware could dominate mining.</li>
 <li>Solana itself could change, stall or censor transactions. Sumo Frog has no control over that.</li>
 <li>SUMO is not an investment. This paper makes <strong>no claim about price, value or returns</strong>, and
   none should be inferred.</li>
 </ul>
 <h2>10. Summary</h2>
-<p>A frog, a few written-down rules and a 21 million cap. Anyone may mine. Nobody was given any in
-advance. When the key is given up, the rules can no longer change.</p>
+<p>Sumo Frog is a fair-launch proof-of-work token with a 21 million supply cap. Anyone may mine.
+Nobody was allocated tokens in advance. Once the upgrade key is given up, the rules can no
+longer change.</p>
 <hr />
 <p><em>Program and tests: <code>programs/sumofrog/src/lib.rs</code>. The rules' maths is written out separately
 in <code>scripts/gen_vectors.py</code>, and the program is checked against it.</em></p>
 </main>
-<footer>Test coins on a test chain: worthless, can't be bought or sold. Not an investment.</footer>
+<footer>Test tokens on a test network: no monetary value, cannot be bought or sold. Not an investment.</footer>
 </div></body></html>

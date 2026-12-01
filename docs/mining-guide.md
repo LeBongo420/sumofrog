@@ -1,8 +1,8 @@
 # HOW TO MINE SUMO FROG ($SUMO)
 
-*A short guide for friends trying the test miner on Windows.*
+*A step-by-step guide to running the test miner on Windows.*
 
-> **This is a TEST chain on Solana's public devnet.** Test SUMO has no value, can't be bought or sold, and may be reset. This is not an investment. It's a hobby project for trying out mining.
+> **Currently on devnet.** This is a test network on Solana's public devnet. Test SUMO has no monetary value, cannot be bought or sold, and may be reset. This is not an investment.
 
 ## What you need
 

@@ -1,23 +1,23 @@
 # SUMO FROG ($SUMO)
 
-### A small proof-of-work coin on Solana. The frog you mine.
+### A fair-launch proof-of-work token on Solana. The frog you mine.
 
-**Draft, 1 November 2026; revised 12 November 2026.** Author: [lebongo420](https://x.com/lebongo420)
+**Last updated 12 November 2026.** Author: [lebongo420](https://x.com/lebongo420)
 
-> **Test-network notice.** $SUMO currently lives on **Solana's public devnet**.
-> Test SUMO is a **worthless test token**. It cannot be bought or sold, and
+> **Currently on devnet.** $SUMO currently lives on **Solana's public devnet**.
+> Test SUMO has **no monetary value**. It cannot be bought or sold, and
 > it will never carry over to any later network.
 
 ---
 
 ## 1. What it is
 
-Sumo Frog is a hobby and learning project: a token that anyone can earn by doing a little work
-with their own computer, under rules written down in advance. The idea is borrowed openly from
-Bitcoin. The mascot is an 8-bit sumo frog.
+Sumo Frog is a fair-launch, proof-of-work token on Solana. Anyone can earn SUMO by mining on
+their own computer, under rules published in advance. The design follows Bitcoin's model.
+The mascot is an 8-bit sumo frog.
 
-There is no company, no team allocation, no sale and no roadmap of promises. There is a program,
-a set of rules, and whoever chooses to mine.
+There is no company, no team allocation, no token sale and no roadmap of promised returns. There is a program,
+a published set of rules, and whoever chooses to mine.
 
 ## 2. How a block is found
 
@@ -130,9 +130,9 @@ https://faucet.solana.com.
 
 ## 9. Risks and limits
 
-- The code is a hobby project. It has been tested, including automated random-input testing,
-  and reviewed by AI tools, but it has not had a paid professional audit. Bugs found after the
-  upgrade key is given up can never be fixed.
+- The code has been tested, including automated random-input testing, and reviewed with AI
+  tools, but it has not had a paid professional audit. Bugs found after the upgrade key is
+  given up cannot be fixed.
 - Faster hardware wins more often. Specialised hardware could dominate mining.
 - Solana itself could change, stall or censor transactions. Sumo Frog has no control over that.
 - SUMO is not an investment. This paper makes **no claim about price, value or returns**, and
@@ -140,8 +140,9 @@ https://faucet.solana.com.
 
 ## 10. Summary
 
-A frog, a few written-down rules and a 21 million cap. Anyone may mine. Nobody was given any in
-advance. When the key is given up, the rules can no longer change.
+Sumo Frog is a fair-launch proof-of-work token with a 21 million supply cap. Anyone may mine.
+Nobody was allocated tokens in advance. Once the upgrade key is given up, the rules can no
+longer change.
 
 ---
 

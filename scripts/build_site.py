@@ -122,7 +122,7 @@ def page(title, nav, body, foot="", script="", header=None):
 <main>
 {body}
 </main>
-<footer>{foot}Test coins on a test chain: worthless, can't be bought or sold. Not an investment.</footer>
+<footer>{foot}Test tokens on a test network: no monetary value, cannot be bought or sold. Not an investment.</footer>
 </div>{script}</body></html>
 """
 
@@ -143,8 +143,8 @@ def md_page(src, out, title, foot="", header=None):
 
 STATS_BODY = """<img class="logo" src="sumo_logo.png" alt="The $SUMO token: a dark navy coin with a teal-to-purple rim and a cream sumo belt knot." width="128" height="128">
 <h1>SUMO FROG ($SUMO)</h1>
-<h3>A toy proof-of-work token on a Solana test network</h3>
-<blockquote><p><strong>TEST CHAIN</strong> Network: <span id="net">...</span>. Test SUMO is worthless and can't be bought or sold.</p></blockquote>
+<h3>Fair-launch proof-of-work mining on Solana devnet.</h3>
+<blockquote><p><strong>CURRENTLY ON DEVNET</strong> Network: <span id="net">...</span>. Test SUMO has no monetary value and cannot be bought or sold.</p></blockquote>
 <p id="err" role="alert"></p>
 <div class="grid" id="cards"></div>
 <h2>TOP MINERS</h2>
@@ -221,14 +221,14 @@ refresh(); setInterval(refresh, 20000);
 
 HOME_BODY = """<img class="logo" src="sumo_logo.png" alt="The $SUMO token: a dark navy coin with a teal-to-purple rim and a cream sumo belt knot." width="128" height="128">
 <h1>SUMO FROG ($SUMO)</h1>
-<h3>The frog you mine. A fair-launch proof-of-work coin on Solana.</h3>
-<blockquote><p><strong>TESTNET ONLY</strong> $SUMO currently lives on <strong>Solana's public devnet</strong>.
-Test SUMO is <strong>worthless</strong>, cannot be bought or
-sold, and will never carry over to any later network. This site is a preview.</p></blockquote>
-<p>Sumo Frog is a hobby project: a token anyone can earn by doing a little work with their own computer, under rules
-written down in advance. The idea is borrowed openly from Bitcoin. The mascot is an 8-bit sumo frog.</p>
-<p>There is no company, no team allocation, no sale and no roadmap of promises. There is a program, a set of rules,
-and whoever chooses to mine.</p>
+<h3>The frog you mine. A fair-launch proof-of-work token on Solana.</h3>
+<blockquote><p><strong>CURRENTLY ON DEVNET</strong> $SUMO currently lives on <strong>Solana's public devnet</strong>.
+Test SUMO has <strong>no monetary value</strong>, cannot be bought or
+sold, and will never carry over to any later network.</p></blockquote>
+<p>Sumo Frog is a fair-launch, proof-of-work token on Solana. Anyone can earn SUMO by mining on their own computer,
+under rules published in advance. The design follows Bitcoin's model. The mascot is an 8-bit sumo frog.</p>
+<p>There is no company, no team allocation, no token sale and no roadmap of promised returns. There is a program, a
+published set of rules, and whoever chooses to mine.</p>
 <h2>THE RULES IN BRIEF</h2>
 <table>
 <tr><th>RULE</th><th>VALUE</th></tr>
@@ -239,18 +239,18 @@ and whoever chooses to mine.</p>
 <tr><td>Premine</td><td><strong>none</strong> — creator starts at zero</td></tr>
 <tr><td>Liquidity from creator</td><td><strong>none</strong> — no pool funded by the creator</td></tr>
 </table>
-<p>Mine it with your PC. Every SUMO comes from a solved block. When testing is done, the upgrade key will be given up
-on the launch network so the rules can no longer change.</p>
+<p>Every SUMO is minted from a solved block. Once testing is complete, the upgrade key will be given up
+on the launch network so the rules can no longer be changed.</p>
 <h2>HOW TO MINE</h2>
-<p>On the test network, friends can run a small Windows miner: download the zip, install Python if needed, and
-double-click <strong>Mine SUMO</strong>. Full steps, screenshots and safety notes are in the guide.</p>
+<p>A Windows miner is available for the Solana devnet test network. The mining guide covers installation, setup
+and safety notes.</p>
 <p><a href="mining-guide.html">Open the mining guide →</a></p>
 <h2>LINKS</h2>
 <ul>
 <li><a href="whitepaper.html">Whitepaper</a> — the full rules</li>
 <li><a href="mining-guide.html">Mining guide</a> — how to run the test miner</li>
 <li><a href="stats/">Stats</a> — live blocks, reward and top miners (reads public devnet)</li>
-<li><a href="https://github.com/LeBongo420/sumofrog">Code on GitHub</a> — private for now; link is a placeholder until the repo is published</li>
+<li><a href="https://github.com/LeBongo420/sumofrog">Source code</a> — the program, miner and tests on GitHub</li>
 </ul>
 <p>There are <strong>no official social media accounts</strong>. The author's personal X handle is
 <a href="https://x.com/lebongo420">lebongo420</a>. Any other account claiming to speak for Sumo Frog is not official.</p>
@@ -259,7 +259,7 @@ double-click <strong>Mine SUMO</strong>. Full steps, screenshots and safety note
 
 def home_page():
     body = HOME_BODY
-    foot = 'Author: lebongo420 &middot; hobby / learning project<br>'
+    foot = 'Author: lebongo420<br>'
     html = page("SUMO FROG ($SUMO)", docs_nav("index.html"), body, foot)
     open(os.path.join(ROOT, "docs", "index.html"), "w", encoding="utf-8").write(html)
     print("wrote docs/index.html")
@@ -596,7 +596,7 @@ def main(argv=None):
         return stage_public_site(args.publish_dir, args.stats_network)
     images()
     home_page()
-    md_page("whitepaper.md", "whitepaper.html", "SUMO FROG ($SUMO) whitepaper (draft)", header=PAPER_HEADER)
+    md_page("whitepaper.md", "whitepaper.html", "SUMO FROG ($SUMO) whitepaper", header=PAPER_HEADER)
     md_page("mining-guide.md", "mining-guide.html", "How to mine SUMO FROG ($SUMO)", header=GUIDE_HEADER)
     stats_page()
 
