@@ -110,10 +110,11 @@ private key, and refuses them if they are typed in.
 ## 7. Fixed rules
 
 The program is upgradeable while it is being tested, so mistakes can be fixed. While it is
-upgradeable, the holder of the upgrade key can also lower the block reward or move the next
-halving later (never raise the reward, never move a halving into the past, never pass the
-21 million cap). This is how the test network moved from the earlier draft schedule to the one
-above.
+upgradeable, the holder of the upgrade key can also lower the block reward, and can leave the
+halving interval as it is or make it shorter (never raise the reward, never lengthen the
+interval, never pass the 21 million cap). After the first halving, the schedule is frozen and
+can no longer be changed. This is how the test network moved from the earlier draft schedule to
+the one above.
 
 Once testing is complete, the **upgrade key will be given up** on the launch network. After that,
 nobody, including the creator, can change the program, its rules, its schedule or its supply. The
