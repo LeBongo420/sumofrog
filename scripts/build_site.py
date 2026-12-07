@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Build the v4 (8-bit synthwave) web pages from their sources.
+"""Build the Sumo Frog web pages (dark "protocol" look) from their sources.
 
   docs/whitepaper.md   -> docs/whitepaper.html
   docs/mining-guide.md -> docs/mining-guide.html
-  (template below)     -> docs/index.html    (home page)
+  (copy below)         -> docs/index.html    (home page)
   (template below)     -> stats/index.html and docs/stats/index.html
   (docs/stats is the GitHub Pages copy, with a public-devnet config; default RPC is public devnet)
-  mockups_8bit/v4      -> home header + mascot frog (sumo_frog.png) in docs/, stats/ and assets/
-  art/pixy             -> per-page headers, $SUMO token logo and favicons
+  mockups_8bit/v4      -> mascot frog (sumo_frog.png) in docs/, stats/ and assets/
+  art/pixy             -> $SUMO token logo and favicons
 
-Fonts (Press Start 2P, DotGothic16, SIL OFL) are embedded in each page, so every page is one
+Fonts (Inter and JetBrains Mono, SIL OFL, Latin subset) are embedded in each page, so every page is one
 self-contained file plus its images. Usage: python3 scripts/build_site.py  (needs `markdown`, Pillow)
 """
 import argparse
@@ -28,86 +28,250 @@ V4 = os.path.join(ROOT, "mockups_8bit", "v4")
 FONTS = os.path.join(ROOT, "docs", "fonts")
 
 
-def font_face(family, file):
+def font_face(family, file, weight):
     data = base64.b64encode(open(os.path.join(FONTS, file), "rb").read()).decode()
     return (f'@font-face {{ font-family:"{family}"; src:url(data:font/woff2;base64,{data}) format("woff2"); '
-            f'font-display:swap; }}')
+            f'font-weight:{weight}; font-display:swap; }}')
 
+
+GITHUB = "https://github.com/LeBongo420/sumofrog"
+X_URL = "https://x.com/lebongo420"
+ZIP = "downloads/sumo-miner-v0.6.4-devnet.zip"
 
 CSS = """
-:root { --navy:#0e1030; --navy2:#1e2660; --purple:#581c70; --magenta:#ff248c; --pink:#ff78be;
-        --yellow:#ffe440; --white:#fffaf0; --grey:#a0a0b8; --black:#000; --neon:#78ff60; --orange:#ff9238;
-        --pixel:"Press Start 2P", monospace; --body:"VT323", "Press Start 2P", monospace; }
+:root { --bg:#06070b; --bg2:#0c0f17; --panel:#111521; --line:#3a4260; --fg:#f5f7fc; --mute:#c3cadd;
+        --teal:#45f0d6; --violet:#b49cff; }
 * { box-sizing:border-box; }
-html { background:var(--black); }
-body { margin:0; color:var(--white); font-family:var(--body); font-size:22px; line-height:1.55;
-       background:var(--navy); min-height:100vh; }
-.wrap { max-width:960px; margin:0 auto; background:var(--navy); box-shadow:0 0 0 4px var(--black), 0 0 0 8px var(--magenta); }
-.hero { display:block; width:100%; height:auto; image-rendering:pixelated; border-bottom:4px solid var(--black); }
-nav { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:12px 16px; background:var(--navy);
-      border-bottom:4px solid var(--magenta); }
-nav .mascot { width:48px; height:48px; image-rendering:pixelated; flex:0 0 48px; border:3px solid var(--black); background:var(--navy); }
-nav a, nav span.tag { font-family:var(--pixel); font-size:14px; line-height:1; padding:9px 10px; color:var(--white);
-      text-decoration:none; border:3px solid var(--grey); background:var(--navy2); }
-nav a:hover, nav a:focus { border-color:var(--yellow); color:var(--yellow); }
-nav a[aria-current] { background:var(--white); color:var(--black); border-color:var(--white); }
-nav a[aria-current]::before { content:"> "; }
-nav span.tag { margin-left:auto; background:var(--white); color:var(--black); border-color:var(--white); }
-main { padding:28px 36px 40px; }
-h1, h2, h3 { font-family:var(--pixel); font-weight:normal; line-height:1.5; }
-h1 { font-size:24px; color:var(--yellow); text-shadow:3px 3px 0 var(--magenta); margin:.4em 0 .3em; }
-h3 { font-size:13px; color:var(--pink); margin:0 0 1.4em; }
-h2 { font-size:16px; color:var(--yellow); margin:2.2em 0 .8em; padding:10px 0 10px 14px;
-     border-left:8px solid var(--magenta); background:linear-gradient(90deg, var(--navy2), transparent); }
-h2::before { content:"\\25B6  "; color:var(--white); }
-p, li { max-width:46em; }
-strong { color:var(--yellow); }
-em { color:var(--pink); }
-a { color:var(--yellow); text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:3px; }
-blockquote { clear:both; margin:1.4em 0; padding:14px 18px; background:var(--black); border:4px solid var(--yellow); }
-blockquote p { margin:0; }
-blockquote strong:first-child { background:var(--yellow); color:var(--black); padding:0 .3em; }
-table { border-collapse:collapse; margin:1.2em 0; width:100%; }
-th, td { border:3px solid var(--navy2); padding:.45em .8em; text-align:left; vertical-align:middle; }
-th { font-family:var(--pixel); font-size:12px; font-weight:normal; color:var(--yellow); background:var(--black); }
-tr:nth-child(even) td { background:rgba(30,38,96,.55); }
-code { font-family:Consolas, "DejaVu Sans Mono", monospace; font-size:.9em; color:var(--neon); background:var(--black);
-       padding:.1em .35em; }
-hr { border:0; height:4px; margin:2em 0; background:repeating-linear-gradient(90deg, var(--magenta) 0 12px, transparent 12px 20px); }
-img { max-width:100%; }
-main p > img { display:block; margin:1em 0 .3em; border:4px solid var(--black); box-shadow:0 0 0 3px var(--grey); image-rendering:auto; }
-.logo { float:right; width:128px; height:128px; image-rendering:pixelated; margin:0 0 1em 1.5em; }
-footer { padding:16px 36px 24px; border-top:4px solid var(--magenta); color:var(--grey); font-size:15px; }
-@media (max-width:640px) { main { padding:18px 16px 28px; } h1 { font-size:18px; } h2 { font-size:13px; }
-  .logo { width:84px; height:84px; } nav a, nav span.tag { font-size:11px; } body { font-size:20px; } }
+html { scroll-behavior:smooth; scroll-padding-top:80px; background:var(--bg); }
+body { margin:0; background:var(--bg); color:var(--fg); font:400 17px/1.65 Inter, system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+a { color:var(--teal); text-underline-offset:3px; }
+a:hover { color:#fff; }
+:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+.skip { position:absolute; left:-999px; }
+.skip:focus { left:8px; top:8px; background:#fff; color:#000; padding:8px; z-index:99; }
+.inner { max-width:1120px; margin:0 auto; padding:0 28px; }
+header.site { position:sticky; top:0; z-index:10; background:rgba(6,7,11,.94); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
+.bar { max-width:1120px; margin:0 auto; padding:12px 28px; display:flex; align-items:center; gap:24px; }
+.brand { display:flex; align-items:center; gap:10px; color:var(--fg); text-decoration:none; font-weight:700; letter-spacing:.06em; font-size:15px; white-space:nowrap; }
+.brand img { border-radius:50%; }
+nav { display:flex; gap:2px; flex:1; flex-wrap:wrap; }
+nav a { color:var(--mute); text-decoration:none; font-size:14px; font-weight:500; padding:7px 10px; border-radius:8px; }
+nav a:hover { color:#fff; background:#1a2032; }
+nav a[aria-current] { color:#fff; background:#1d2438; box-shadow:inset 0 -2px 0 var(--teal); }
+.chip { font:600 12px/1 "JetBrains Mono", monospace; letter-spacing:.08em; padding:8px 11px; border:1px solid var(--teal); color:var(--teal); border-radius:999px; white-space:nowrap; }
+.hero { padding:56px 0 40px; background:radial-gradient(900px 480px at 85% 0%, rgba(110,90,255,.22), transparent 60%), radial-gradient(700px 400px at 0% 0%, rgba(45,226,200,.12), transparent 60%); }
+.hero > .inner:first-child { display:grid; grid-template-columns:1.25fr .75fr; gap:48px; align-items:center; }
+.eyebrow { font:600 13px/1 "JetBrains Mono", monospace; letter-spacing:.14em; text-transform:uppercase; color:var(--teal); margin:0 0 18px; }
+h1 { font-size:clamp(38px,5.4vw,66px); line-height:1.04; letter-spacing:-.035em; font-weight:700; margin:0 0 22px; color:#fff; }
+.lede { font-size:19px; color:var(--mute); max-width:620px; margin:0 0 28px; }
+.lede strong { color:#fff; }
+.cta-row { display:flex; flex-wrap:wrap; gap:12px; margin:0 0 28px; }
+.btn { display:inline-block; padding:13px 20px; border:1px solid var(--line); border-radius:10px; color:#fff; text-decoration:none; font-weight:600; font-size:15px; background:var(--panel); }
+.btn:hover { border-color:var(--teal); color:#fff; }
+.btn.primary { background:var(--teal); color:#021a17; border-color:var(--teal); }
+.btn.primary:hover { background:#7ff7e6; color:#000; }
+.notice { display:flex; gap:12px; align-items:baseline; margin:0; padding:12px 14px; border:1px solid var(--violet); border-left:6px solid var(--violet); border-radius:8px; background:#141028; font-size:15px; color:#fff; max-width:640px; }
+.tagline { font:700 12px/1 "JetBrains Mono", monospace; letter-spacing:.1em; background:var(--violet); color:#08051a; padding:5px 8px; border-radius:4px; white-space:nowrap; }
+.art { display:flex; justify-content:center; }
+.art img { width:100%; max-width:340px; height:auto; border-radius:50%; box-shadow:0 0 0 1px var(--line), 0 0 90px rgba(120,100,255,.45), 0 0 160px rgba(45,226,200,.18); image-rendering:pixelated; }
+.stats { display:grid; grid-template-columns:repeat(4,1fr); margin:48px 0 0; border:1px solid var(--line); border-radius:14px; background:var(--bg2); overflow:hidden; }
+.stats > div { display:flex; flex-direction:column; padding:22px 24px; border-right:1px solid var(--line); }
+.stats > div:last-child { border:0; }
+.stats dd { margin:0; font:700 26px/1.1 "JetBrains Mono", monospace; color:#fff; }
+.stats dt { color:var(--mute); font-size:14px; margin-top:8px; }
+section:not(.hero) { padding:72px 0; border-top:1px solid #1b2133; }
+h2 { font-size:clamp(28px,3.4vw,40px); line-height:1.12; letter-spacing:-.025em; font-weight:700; margin:0 0 32px; max-width:760px; }
+h3 { font-size:19px; margin:0 0 6px; font-weight:650; }
+h3.sub { margin:44px 0 14px; font-size:18px; color:var(--teal); }
+.steps { list-style:none; margin:0 0 32px; padding:0; display:grid; grid-template-columns:repeat(2,1fr); gap:18px; }
+.step { display:flex; gap:16px; padding:24px; border:1px solid var(--line); border-radius:14px; background:var(--panel); }
+.step p { margin:0; color:var(--mute); font-size:16px; }
+code { font:500 14px "JetBrains Mono", monospace; color:#fff; background:#1d2438; padding:2px 6px; border-radius:5px; word-break:break-word; }
+.num { flex:0 0 40px; height:40px; border-radius:50%; background:var(--teal); color:#021a17; font:700 18px/40px "JetBrains Mono", monospace; text-align:center; }
+.callout { padding:26px 28px; border:1px solid var(--line); border-radius:14px; background:linear-gradient(135deg,#131a2b,#150f2b); }
+.callout p { margin:0 0 14px; color:var(--mute); }
+.callout p:last-child { margin:0; }
+.callout h3 { color:#fff; margin-bottom:10px; }
+.callout.rules { margin-top:24px; border-left:6px solid var(--violet); }
+.callout.rules strong { color:#fff; }
+.tablewrap { overflow-x:auto; border:1px solid var(--line); border-radius:14px; background:var(--panel); margin:1.2em 0; }
+.tablewrap table { margin:0; }
+table { border-collapse:collapse; width:100%; font-size:15.5px; }
+th, td { padding:14px 18px; text-align:left; border-bottom:1px solid #232b43; vertical-align:top; }
+th { font:600 12px "JetBrains Mono", monospace; letter-spacing:.1em; text-transform:uppercase; color:var(--teal); background:#0a0d15; }
+tbody tr:last-child > *, table:not(:has(tbody)) tr:last-child > * { border-bottom:0; }
+.params th[scope=row] { font:600 15.5px Inter, sans-serif; letter-spacing:0; text-transform:none; color:#fff; white-space:nowrap; background:none; }
+td.val { font:700 15px "JetBrains Mono", monospace; color:#fff; white-space:nowrap; }
+td { color:var(--mute); }
+.sched td:first-child { color:#fff; font-weight:600; }
+.sched td { font-family:"JetBrains Mono", monospace; font-size:14.5px; }
+.fine { color:var(--mute); font-size:14.5px; max-width:820px; margin:16px 0 0; }
+.fair, .links { list-style:none; padding:0; margin:0; display:grid; grid-template-columns:repeat(4,1fr); gap:16px; }
+.fair-item { padding:22px; border:1px solid var(--line); border-top:4px solid var(--teal); border-radius:12px; background:var(--panel); }
+.fair-item p { margin:0; color:var(--mute); font-size:15px; }
+.limits { margin:0; padding-left:22px; color:var(--mute); max-width:860px; }
+.limits li { margin:0 0 12px; }
+.limits strong { color:#fff; }
+.roadmap { list-style:none; padding:0; margin:0 0 0 8px; max-width:860px; border-left:2px solid var(--line); }
+.rm { display:flex; gap:16px; align-items:baseline; padding:0 0 22px 28px; position:relative; }
+.rm::before { content:""; position:absolute; left:-9px; top:6px; width:16px; height:16px; border-radius:50%; background:var(--bg); border:3px solid var(--mute); }
+.rm.done::before { background:var(--teal); border-color:var(--teal); }
+.status { flex:0 0 84px; font:700 12px/1 "JetBrains Mono", monospace; letter-spacing:.08em; text-transform:uppercase; padding:6px 0; text-align:center; border-radius:4px; }
+.done .status { background:var(--teal); color:#021a17; }
+.planned .status { border:1px solid var(--mute); color:#fff; }
+.links a { display:block; padding:20px 22px; border:1px solid var(--line); border-radius:12px; background:var(--panel); text-decoration:none; color:#fff; height:100%; }
+.links a:hover { border-color:var(--teal); }
+.links strong { display:block; font-size:17px; }
+.links span { color:var(--mute); font-size:14.5px; }
+.about { margin:28px 0 0; color:var(--mute); max-width:760px; }
+footer.site { border-top:1px solid var(--line); background:var(--bg2); padding:44px 0 56px; }
+.notice.big { display:block; max-width:none; font-size:16px; padding:18px 22px; }
+.notice.big p { margin:10px 0 0; color:#fff; }
+.made { color:var(--mute); font-size:14px; margin:22px 0 0; }
+.page-hero { padding:48px 0 32px; }
+.page-hero > .inner:first-child { display:block; }
+.page-hero h1 { font-size:clamp(34px,4.6vw,54px); }
+.page-hero .lede { margin-bottom:22px; }
+section.doc { padding:48px 0 72px; border-top:1px solid #1b2133; }
+.prose { max-width:820px; }
+.prose h1 { font-size:clamp(32px,4.2vw,46px); margin:0 0 12px; }
+.prose h2 { font-size:26px; margin:44px 0 14px; padding-top:20px; border-top:1px solid var(--line); }
+.prose h1 + h3, .prose h1 + h2 { border:0; padding-top:0; }
+.prose > h2:first-child { border:0; margin-top:0; padding:0; }
+.prose h3 { font-size:19px; color:var(--teal); margin:0 0 18px; }
+.prose p, .prose li { color:var(--mute); }
+.prose strong { color:#fff; }
+.prose li { margin:7px 0; }
+.prose code { word-break:break-all; }
+.prose img { max-width:100%; height:auto; border:1px solid var(--line); border-radius:10px; margin:8px 0; }
+.prose blockquote { margin:1.4em 0; padding:14px 18px; border:1px solid var(--violet); border-left:6px solid var(--violet); border-radius:8px; background:#141028; }
+.prose blockquote p { margin:0; color:#fff; }
+.prose hr { display:none; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; margin:0 0 36px; }
+.card { padding:16px 18px; background:var(--panel); border:1px solid var(--line); border-radius:12px; color:var(--mute); font:600 12px/1.4 "JetBrains Mono", monospace; letter-spacing:.08em; }
+.card b { display:block; margin-top:8px; font:700 22px/1.2 "JetBrains Mono", monospace; letter-spacing:0; color:#fff; }
+.card.hi { border:1px solid var(--teal); border-left:6px solid var(--teal); }
+.card.hi b { font-size:26px; color:var(--teal); }
+#err:not(:empty) { padding:12px 16px; background:#fff; color:#000; border-radius:8px; margin:0 0 24px; font-weight:600; }
+#err:not(:empty)::before { content:"!! "; font-weight:700; }
+.live h2 { font-size:24px; margin:36px 0 14px; }
+.live .tablewrap td:first-child { font-family:"JetBrains Mono", monospace; }
+@media (max-width:860px) {
+  .hero > .inner:first-child { grid-template-columns:1fr; }
+  .art { order:-1; justify-content:flex-start; }
+  .art img { max-width:150px; }
+  .hero { padding:36px 0 24px; }
+  .stats { grid-template-columns:1fr 1fr; margin-top:36px; }
+  .stats > div:nth-child(2) { border-right:0; }
+  .stats > div:nth-child(-n+2) { border-bottom:1px solid var(--line); }
+  .steps, .fair, .links { grid-template-columns:1fr; }
+  .bar { flex-wrap:wrap; gap:10px 16px; padding:10px 18px; }
+  nav { order:3; flex-basis:100%; gap:0; }
+  nav a { padding:7px 8px; font-size:13.5px; }
+  .inner { padding:0 18px; }
+  section:not(.hero) { padding:48px 0; }
+  .rm { flex-wrap:wrap; gap:6px 14px; }
+  .stats dd { font-size:21px; }
+  .stats > div { padding:16px; }
+  .notice { flex-direction:column; gap:8px; }
+  th, td { padding:12px 14px; }
+}
 """
 
+# ---- shared copy (one place, used by every page) ----
+HERO_H1 = "Fair-launch proof-of-work mining on Solana."
+HERO_PITCH = ("Sumo Frog (<strong>$SUMO</strong>) is a proof-of-work token that follows Bitcoin's model. "
+              "Anyone can mine it on an ordinary Windows PC. There is no premine, no token sale and no team "
+              "allocation, and the supply is capped at 21 million.")
+NOTICE_SHORT = ("Currently on Solana devnet, a public test network. Test SUMO has no monetary value and is not an investment.")
+NOTICE_LONG = ("$SUMO currently runs on <strong>Solana devnet</strong>, a public test network. Test SUMO has "
+               "<strong>no monetary value</strong>, cannot be bought or sold, and will never carry over to any later "
+               "network. Devnet can be reset. Nothing on this site is an investment offer or financial advice.")
+STATS_STRIP = [("21,000,000", "Maximum supply"), ("20 SUMO", "Reward per block, halving yearly"),
+               ("60 s", "Target block time"), ("None", "Premine or creator allocation")]
+STEPS = [
+    ("The program sets a challenge",
+     "The Solana program holds one 32-byte challenge. Every miner works on the same one."),
+    ("Miners make guesses",
+     "A miner tries guess #1, guess #2 and so on, hashing <code>sha256(challenge ‖ reward address ‖ guess #)</code> each time. "
+     "The reward address is inside the hash, so a winning guess only pays the address it was found for."),
+    ("The first valid answer wins the block",
+     "When a hash comes in at or below the current target, the miner sends it to the program. The program repeats the "
+     "hash itself, mints the block reward and sets a new challenge. Each answer works exactly once."),
+    ("Difficulty adjusts itself",
+     "The program aims for one block every 60 seconds. Every 10 blocks it compares the real time taken with the plan and "
+     "moves the target, by at most 4× per step, as in Bitcoin. Nobody sets difficulty by hand."),
+]
+MINER = ("The desktop miner does the guessing for you. Download it, double-click <strong>SUMO Frog.bat</strong>, get free "
+         "test SOL for network fees from the Solana devnet faucet, and press <strong>1</strong>. The mining guide takes about "
+         "five minutes. The miner only ever uses a public payout address and refuses seed phrases and private keys.")
+TOKEN_ROWS = [
+    ("Maximum supply", "21,000,000 SUMO", "9 decimal places. The program checks the cap on every block, and the final block is trimmed so the cap is met exactly."),
+    ("Block reward", "20 SUMO", "Halves every 525,600 blocks: 20, 10, 5, 2.5 and so on."),
+    ("Halving", "Every 525,600 blocks", "About once a year at 60-second blocks (365 days)."),
+    ("Block time", "60 seconds (target)", "Retargets every 10 blocks, by at most 4× per step."),
+    ("Starting difficulty", "28 bits", "About 268 million guesses per block on average."),
+    ("Premine", "None", "The program mints nothing at setup. Every SUMO comes from a solved block."),
+    ("Creator liquidity", "None", "The creator will not create or fund a trading pool."),
+    ("When mining ends", "About 9.8 years", "At 60-second blocks, around block 5,141,088. The cap cuts in during year 10."),
+]
+SCHEDULE = [("1", "20 SUMO", "10,513,020"), ("2", "10 SUMO", "15,769,020"), ("3", "5 SUMO", "18,397,020"),
+            ("4", "2.5 SUMO", "19,711,020"), ("5", "1.25 SUMO", "20,368,020"),
+            ("6 to 9", "0.625 down to 0.078 SUMO", "20,983,957.5"),
+            ("10", "0.039 SUMO", "21,000,000 (cap reached, mining ends)")]
+SCHEDULE_NOTE = ("Year 1 includes the first 34 blocks on the test network, which paid 50 SUMO each (1,700 SUMO) under earlier draft rules. "
+                 "If blocks come faster or slower than planned, difficulty pulls them back towards 60 seconds and the years stretch or shrink with them.")
+RULES_NOTE = ("<strong>Who can change the rules.</strong> While testing continues the program is upgradeable, so mistakes can be fixed. "
+              "In that period the upgrade key holder can lower the block reward or shorten the halving interval, but can never raise the reward, "
+              "lengthen the interval or pass the 21 million cap. After the first halving the schedule is frozen. "
+              "Once testing is complete, the upgrade key will be given up on the launch network, and after that nobody, including the creator, can change the program.")
+FAIR = [
+    ("No premine", "No SUMO exists before the first block. The creator starts at zero, like everyone else."),
+    ("No sale, no allocation", "There is no token sale, no team share and no fees to the creator."),
+    ("No creator liquidity", "The creator will not fund a trading pool. If others ever make a market, that is their own decision and risk."),
+    ("Open code", "The program, miner and tests are public on GitHub, and the rules are written out in the whitepaper."),
+]
+LIMITS = [
+    "<strong>CPU-mineable, not CPU-only.</strong> SHA-256 runs much faster on graphics cards and specialised chips. Nothing in the rules stops that.",
+    "<strong>Not professionally audited.</strong> The code has automated tests, including random-input testing, and has been reviewed with AI tools, but it has had no paid professional audit. Bugs found after the upgrade key is given up cannot be fixed.",
+    "<strong>Depends on Solana.</strong> Solana could change, stall or censor transactions. Sumo Frog has no control over that.",
+    "<strong>No claims about value.</strong> SUMO is not an investment. The whitepaper makes no claim about price, value or returns.",
+]
+DONE = [
+    "Program live on Solana devnet, with automated tests including random-input testing",
+    "Windows desktop miner (v0.6.4) with payout address and withdraw",
+    "Whitepaper, mining guide and a public devnet stats page",
+    "Yearly halving schedule: 20 SUMO per block, halving every 525,600 blocks",
+]
+PLANNED = [
+    "Put the token's name and logo on-chain on devnet",
+    "Decide whether to lock the name and logo at launch",
+    "More testing and fixes on devnet",
+    "Give up the upgrade key once testing is complete, so the rules can no longer change",
+]
+ROADMAP_NOTE = "No dates are set. This roadmap makes no claim about price, value or returns."
+ABOUT = (f'Sumo Frog is made by <a href="{X_URL}">lebongo420</a>. There is no company. There are no official Sumo Frog '
+         "social media accounts, so any other account claiming to speak for the project is not official.")
+GUIDE_H1 = "Mine SUMO on Windows"
+GUIDE_SUB = "A step-by-step guide to the devnet test miner. It takes about five minutes and there is nothing to edit."
 
-DEFAULT_HEADER = (
-    "sumo_header.png",
-    "SUMO: the frog you mine. An 8-bit sumo frog under a synthwave sunset, with a torii gate, a pagoda and a cherry tree.",
-    960, 144,
-)
-GUIDE_HEADER = (
-    "header_guide.jpg",
-    "SUMO mining guide. An 8-bit sumo frog holding a pickaxe and a book, under a synthwave sunset with a torii gate, a pagoda and a cherry blossom tree.",
-    1200, 675,
-)
-PAPER_HEADER = (
-    "header_whitepaper.jpg",
-    "SUMO whitepaper. An 8-bit sumo frog wearing glasses and holding a paper, next to the $SUMO token (a navy coin with a teal-to-purple rim and a cream belt knot), under a synthwave sunset with a torii gate and pagoda.",
-    1200, 675,
-)
-STATS_HEADER = (
-    "header_stats.jpg",
-    "SUMO network stats. An 8-bit sumo frog with arms raised next to a computer showing a chart and a coin, under a synthwave sunset with a torii gate, a pagoda and a cherry blossom tree.",
-    1200, 675,
-)
+
+def _li(xs):
+    return "".join(f"<li>{x}</li>" for x in xs)
 
 
-def page(title, nav, body, foot="", script="", header=None):
-    src, alt, width, height = header or DEFAULT_HEADER
-    fonts = font_face("Press Start 2P", "PressStart2P-latin.woff2") + "\n" + font_face("VT323", "VT323-latin.woff2")
+def site_nav(prefix, stats_href, current):
+    """Top navigation. prefix is where index.html lives relative to the page ('' , '../' or '../docs/')."""
+    items = [("Home", prefix + "index.html", "home"), ("How it works", prefix + "index.html#how", ""),
+             ("Tokenomics", prefix + "index.html#tokenomics", ""), ("Roadmap", prefix + "index.html#roadmap", ""),
+             ("Guide", prefix + "mining-guide.html", "guide"), ("Whitepaper", prefix + "whitepaper.html", "paper"),
+             ("Stats", stats_href, "stats")]
+    return "".join(f'<a href="{h}"{" aria-current=page" if k and k == current else ""}>{n}</a>' for n, h, k in items)
+
+
+def page(title, nav, body, foot="", script="", css_extra=""):
+    fonts = (font_face("Inter", "Inter-latin.woff2", "400 700") + "\n"
+             + font_face("JetBrains Mono", "JetBrainsMono-latin.woff2", "400 700"))
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}</title>
@@ -115,52 +279,115 @@ def page(title, nav, body, foot="", script="", header=None):
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>{fonts}
-{CSS}</style></head>
-<body><div class="wrap">
-<img class="hero" src="{src}" alt="{alt}" width="{width}" height="{height}">
-<nav><img class="mascot" src="sumo_frog_icon.png" alt="The Sumo Frog mascot: a smiling 8-bit frog face in a neon pink frame." width="48" height="48">{nav}<span class="tag">TESTNET</span></nav>
-<main>
+{CSS}{css_extra}</style></head>
+<body><a class="skip" href="#main">Skip to content</a>
+<header class="site"><div class="bar"><a class="brand" href="{nav[0]}"><img src="sumo_logo.png" alt="$SUMO logo: a navy coin with a cream sumo belt knot" width="40" height="40"><span>SUMO FROG</span></a>
+<nav aria-label="Main">{nav[1]}</nav><span class="chip">DEVNET</span></div></header>
+<main id="main">
 {body}
 </main>
-<footer>{foot}Test tokens on a test network: no monetary value, cannot be bought or sold. Not an investment.</footer>
-</div>{script}</body></html>
+<footer class="site"><div class="inner"><div class="notice big" role="note"><strong class="tagline">NOTICE</strong><p>{NOTICE_LONG}</p></div>
+<p class="made">{foot}Author: lebongo420 · <a href="{X_URL}">@lebongo420</a> · <a href="{GITHUB}">GitHub</a> · Coin logo by Pixy</p></div></footer>
+{script}</body></html>
 """
 
 
-def docs_nav(current):
-    items = [("index.html", "HOME"), ("mining-guide.html", "GUIDE"), ("whitepaper.html", "PAPER"),
-             ("stats/", "STATS")]
-    return "".join(f'<a href="{h}"{" aria-current=page" if h == current else ""}>{t}</a>' for h, t in items)
+def docs_page(title, current, body, foot="", script="", css_extra=""):
+    return page(title, ("index.html", site_nav("", "stats/", current)), body, foot, script, css_extra)
 
 
-def md_page(src, out, title, foot="", header=None):
-    body = markdown.markdown(open(os.path.join(ROOT, "docs", src), encoding="utf-8").read(), extensions=["tables"])
-    body = '<img class="logo" src="sumo_logo.png" alt="The $SUMO token: a dark navy coin with a teal-to-purple rim and a cream sumo belt knot." width="128" height="128">\n' + body
-    html = page(title, docs_nav(out), body, foot, header=header)
-    open(os.path.join(ROOT, "docs", out), "w", encoding="utf-8").write(html)
-    print("wrote docs/" + out)
+def wrap_tables(html):
+    return html.replace("<table>", '<div class="tablewrap"><table>').replace("</table>", "</table></div>")
 
 
-STATS_BODY = """<img class="logo" src="sumo_logo.png" alt="The $SUMO token: a dark navy coin with a teal-to-purple rim and a cream sumo belt knot." width="128" height="128">
-<h1>SUMO FROG ($SUMO)</h1>
-<h3>Fair-launch proof-of-work mining on Solana devnet.</h3>
-<blockquote><p><strong>CURRENTLY ON DEVNET</strong> Network: <span id="net">...</span>. Test SUMO has no monetary value and cannot be bought or sold.</p></blockquote>
+def md_html(src):
+    return wrap_tables(markdown.markdown(open(os.path.join(ROOT, "docs", src), encoding="utf-8").read(), extensions=["tables"]))
+
+
+def whitepaper_page():
+    body = f'<section class="doc"><div class="inner prose">{md_html("whitepaper.md")}</div></section>'
+    html = docs_page("Whitepaper: Sumo Frog ($SUMO)", "paper", body)
+    open(os.path.join(ROOT, "docs", "whitepaper.html"), "w", encoding="utf-8").write(html)
+    print("wrote docs/whitepaper.html")
+
+
+def guide_page():
+    md = open(os.path.join(ROOT, "docs", "mining-guide.md"), encoding="utf-8").read()
+    # The page title, subtitle and notice are re-written in the page head, so drop the markdown's own.
+    md = re.sub(r"\A# .*\n+\*.*\*\n+", "", md, count=1)
+    md = re.sub(r"\A> .*\n", "", md, count=1)
+    assert not md.startswith(("#", ">", "*")) or md.startswith("## "), "guide markdown head changed; update guide_page()"
+    inner = wrap_tables(markdown.markdown(md, extensions=["tables"]))
+    body = (f'<section class="hero page-hero"><div class="inner"><p class="eyebrow">Mining guide</p><h1>{GUIDE_H1}</h1>'
+            f'<p class="lede">{GUIDE_SUB}</p>'
+            f'<p class="notice" role="note"><strong class="tagline">DEVNET ONLY</strong> <span>{NOTICE_SHORT}</span></p></div></section>'
+            f'<section class="doc"><div class="inner prose">{inner}</div></section>')
+    html = docs_page("How to mine SUMO FROG ($SUMO)", "guide", body)
+    open(os.path.join(ROOT, "docs", "mining-guide.html"), "w", encoding="utf-8").write(html)
+    print("wrote docs/mining-guide.html")
+
+
+def home_body():
+    stats = "".join(f'<div><dd>{a}</dd><dt>{b}</dt></div>' for a, b in STATS_STRIP)
+    steps = "".join(f'<li class="step"><span class="num" aria-hidden="true">{i}</span><div><h3>{t}</h3><p>{d}</p></div></li>'
+                    for i, (t, d) in enumerate(STEPS, 1))
+    rows = "".join(f"<tr><th scope=row>{a}</th><td class=val>{b}</td><td>{c}</td></tr>" for a, b, c in TOKEN_ROWS)
+    sched = "".join(f"<tr><td>{a}</td><td>{b}</td><td>{c}</td></tr>" for a, b, c in SCHEDULE)
+    fair = "".join(f'<li class="fair-item"><h3>{t}</h3><p>{d}</p></li>' for t, d in FAIR)
+    done = "".join(f'<li class="rm done"><span class="status">Done</span><span>{x}</span></li>' for x in DONE)
+    plan = "".join(f'<li class="rm planned"><span class="status">Planned</span><span>{x}</span></li>' for x in PLANNED)
+    return f"""<section class="hero"><div class="inner"><div class="copy"><p class="eyebrow">Sumo Frog · $SUMO</p><h1>{HERO_H1}</h1>
+<p class="lede">{HERO_PITCH}</p>
+<p class="cta-row"><a class="btn primary" href="mining-guide.html">Mine on devnet</a> <a class="btn" href="whitepaper.html">Read the whitepaper</a> <a class="btn" href="{GITHUB}">View source</a></p>
+<p class="notice" role="note"><strong class="tagline">DEVNET ONLY</strong> <span>{NOTICE_SHORT}</span></p></div>
+<div class="art"><img src="sumo_logo.png" alt="" width="256" height="256"></div></div>
+<div class="inner"><dl class="stats">{stats}</dl></div></section>
+
+<section id="how"><div class="inner"><p class="eyebrow">How it works</p><h2>Mined by anyone, checked by the program</h2>
+<ol class="steps">{steps}</ol>
+<div class="callout"><h3>Mine with the desktop miner</h3><p>{MINER}</p>
+<p class="cta-row"><a class="btn primary" href="mining-guide.html">Open the mining guide</a> <a class="btn" href="{ZIP}">Download miner v0.6.4 (devnet)</a></p></div></div></section>
+
+<section id="tokenomics"><div class="inner"><p class="eyebrow">Tokenomics</p><h2>21 million cap. A fixed, published schedule.</h2>
+<div class="tablewrap"><table class="params"><thead><tr><th>Parameter</th><th>Value</th><th>Detail</th></tr></thead><tbody>{rows}</tbody></table></div>
+<h3 class="sub">Emission schedule</h3>
+<div class="tablewrap"><table class="sched"><thead><tr><th>Year</th><th>Reward per block</th><th>Total mined by end of year</th></tr></thead><tbody>{sched}</tbody></table></div>
+<p class="fine">{SCHEDULE_NOTE}</p>
+<div class="callout rules"><p>{RULES_NOTE}</p></div></div></section>
+
+<section id="fair"><div class="inner"><p class="eyebrow">Fair launch</p><h2>No insiders. Same start for everyone.</h2>
+<ul class="fair">{fair}</ul>
+<h3 class="sub">Known limits</h3><ul class="limits">{_li(LIMITS)}</ul></div></section>
+
+<section id="roadmap"><div class="inner"><p class="eyebrow">Roadmap</p><h2>Where it is and what is planned</h2>
+<ul class="roadmap">{done}{plan}</ul><p class="fine">{ROADMAP_NOTE}</p></div></section>
+
+<section id="links"><div class="inner"><p class="eyebrow">Read and verify</p><h2>Source, rules and guide</h2>
+<ul class="links">
+<li><a href="{GITHUB}"><strong>GitHub</strong><span>Program, miner and tests</span></a></li>
+<li><a href="whitepaper.html"><strong>Whitepaper</strong><span>The full rules</span></a></li>
+<li><a href="mining-guide.html"><strong>Mining guide</strong><span>Run the devnet miner</span></a></li>
+<li><a href="stats/"><strong>Stats</strong><span>Live blocks, reward and top miners (reads public devnet)</span></a></li>
+</ul><p class="about">{ABOUT}</p></div></section>"""
+
+
+def home_page():
+    html = docs_page("Sumo Frog ($SUMO): fair-launch proof-of-work mining on Solana", "home", home_body())
+    open(os.path.join(ROOT, "docs", "index.html"), "w", encoding="utf-8").write(html)
+    print("wrote docs/index.html")
+
+
+STATS_BODY = f"""<section class="hero page-hero"><div class="inner"><p class="eyebrow">Network stats</p><h1>Live from Solana devnet</h1>
+<p class="lede">Blocks, reward, difficulty and top miners, read straight from the public network every 20 seconds.</p>
+<p class="notice" role="note"><strong class="tagline">DEVNET ONLY</strong> <span>Network: <span id="net">...</span>. Test SUMO has no monetary value and cannot be bought or sold.</span></p></div></section>
+<section class="doc live"><div class="inner">
 <p id="err" role="alert"></p>
 <div class="grid" id="cards"></div>
-<h2>TOP MINERS</h2>
-<table id="top"><tr><th>#</th><th>WALLET</th><th>SUMO</th></tr></table>
-<h2>RECENT ACTIVITY</h2>
-<table id="recent"><tr><th>WHEN</th><th>TRANSACTION</th></tr></table>
-"""
-
-STATS_CSS = """
-.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:14px; margin:1em 0 0; clear:both; }
-.card { padding:12px 14px; background:var(--black); border:3px solid var(--grey); color:var(--grey); font-size:15px; line-height:1.4; }
-.card b { display:block; margin-top:8px; font-family:var(--pixel); font-weight:normal; font-size:15px; color:var(--white); line-height:1.5; }
-.card.hi { border-color:var(--yellow); } .card.hi b { color:var(--yellow); }
-#err:not(:empty) { padding:10px 14px; background:var(--white); color:var(--black); }
-#err:not(:empty)::before { content:"!! "; font-weight:bold; }
-td:first-child { font-family:var(--pixel); font-size:12px; }
+<h2>Top miners</h2>
+<div class="tablewrap"><table id="top"><tr><th>#</th><th>WALLET</th><th>SUMO</th></tr></table></div>
+<h2>Recent activity</h2>
+<div class="tablewrap"><table id="recent"><tr><th>WHEN</th><th>TRANSACTION</th></tr></table></div>
+</div></section>
 """
 
 STATS_SCRIPT = """
@@ -218,63 +445,12 @@ refresh(); setInterval(refresh, 20000);
 """
 
 
-
-HOME_BODY = """<img class="logo" src="sumo_logo.png" alt="The $SUMO token: a dark navy coin with a teal-to-purple rim and a cream sumo belt knot." width="128" height="128">
-<h1>SUMO FROG ($SUMO)</h1>
-<h3>The frog you mine. A fair-launch proof-of-work token on Solana.</h3>
-<blockquote><p><strong>CURRENTLY ON DEVNET</strong> $SUMO currently lives on <strong>Solana's public devnet</strong>.
-Test SUMO has <strong>no monetary value</strong>, cannot be bought or
-sold, and will never carry over to any later network.</p></blockquote>
-<p>Sumo Frog is a fair-launch, proof-of-work token on Solana. Anyone can earn SUMO by mining on their own computer,
-under rules published in advance. The design follows Bitcoin's model. The mascot is an 8-bit sumo frog.</p>
-<p>There is no company, no team allocation, no token sale and no roadmap of promised returns. There is a program, a
-published set of rules, and whoever chooses to mine.</p>
-<h2>THE RULES IN BRIEF</h2>
-<table>
-<tr><th>RULE</th><th>VALUE</th></tr>
-<tr><td>Block reward</td><td><strong>20 SUMO</strong> per block</td></tr>
-<tr><td>Block time</td><td>about <strong>one block per 60 seconds</strong></td></tr>
-<tr><td>Halving</td><td>about <strong>once a year</strong> (every 525,600 blocks)</td></tr>
-<tr><td>Maximum supply</td><td><strong>21,000,000 SUMO</strong></td></tr>
-<tr><td>Premine</td><td><strong>none</strong> — creator starts at zero</td></tr>
-<tr><td>Liquidity from creator</td><td><strong>none</strong> — no pool funded by the creator</td></tr>
-</table>
-<p>Every SUMO is minted from a solved block. Once testing is complete, the upgrade key will be given up
-on the launch network so the rules can no longer be changed.</p>
-<h2>HOW TO MINE</h2>
-<p>A Windows miner is available for the Solana devnet test network. The mining guide covers installation, setup
-and safety notes.</p>
-<p><a href="mining-guide.html">Open the mining guide →</a></p>
-<h2>LINKS</h2>
-<ul>
-<li><a href="whitepaper.html">Whitepaper</a> — the full rules</li>
-<li><a href="mining-guide.html">Mining guide</a> — how to run the test miner</li>
-<li><a href="stats/">Stats</a> — live blocks, reward and top miners (reads public devnet)</li>
-<li><a href="https://github.com/LeBongo420/sumofrog">Source code</a> — the program, miner and tests on GitHub</li>
-</ul>
-<p>There are <strong>no official social media accounts</strong>. The author's personal X handle is
-<a href="https://x.com/lebongo420">lebongo420</a>. Any other account claiming to speak for Sumo Frog is not official.</p>
-"""
-
-
-def home_page():
-    body = HOME_BODY
-    foot = 'Author: lebongo420<br>'
-    html = page("SUMO FROG ($SUMO)", docs_nav("index.html"), body, foot)
-    open(os.path.join(ROOT, "docs", "index.html"), "w", encoding="utf-8").write(html)
-    print("wrote docs/index.html")
-
-
 def stats_page():
-    global CSS
-    base = CSS
-    CSS = base + STATS_CSS
-    foot = 'Program <a id="plink"></a> &middot; Mint <a id="mlink"></a> &middot; refreshes every 20s<br>'
-    local_nav = '<a href="../docs/index.html">HOME</a><a href="./" aria-current=page>STATS</a>'
-    pages_nav = '<a href="../index.html">HOME</a><a href="./" aria-current=page>STATS</a>'
-    local_html = page("SUMO FROG ($SUMO) stats", local_nav, STATS_BODY, foot, STATS_SCRIPT, header=STATS_HEADER)
-    pages_html = page("SUMO FROG ($SUMO) stats", pages_nav, STATS_BODY, foot, STATS_SCRIPT, header=STATS_HEADER)
-    CSS = base
+    foot = 'Program <a id="plink"></a> · Mint <a id="mlink"></a> · refreshes every 20s<br>'
+    local_nav = ("../docs/index.html", site_nav("../docs/", "./", "stats"))
+    pages_nav = ("../index.html", site_nav("../", "./", "stats"))
+    local_html = page("Network stats: Sumo Frog ($SUMO)", local_nav, STATS_BODY, foot, STATS_SCRIPT)
+    pages_html = page("Network stats: Sumo Frog ($SUMO)", pages_nav, STATS_BODY, foot, STATS_SCRIPT)
     open(os.path.join(ROOT, "stats", "index.html"), "w", encoding="utf-8").write(local_html)
     publish_docs_stats(pages_html)
     print("wrote stats/index.html and docs/stats/index.html")
@@ -596,8 +772,8 @@ def main(argv=None):
         return stage_public_site(args.publish_dir, args.stats_network)
     images()
     home_page()
-    md_page("whitepaper.md", "whitepaper.html", "SUMO FROG ($SUMO) whitepaper", header=PAPER_HEADER)
-    md_page("mining-guide.md", "mining-guide.html", "How to mine SUMO FROG ($SUMO)", header=GUIDE_HEADER)
+    whitepaper_page()
+    guide_page()
     stats_page()
 
 

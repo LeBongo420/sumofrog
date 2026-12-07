@@ -1,3 +1,4 @@
-Press Start 2P (CodeMan38) and VT323 (Peter Hull), both from Google Fonts under the
-SIL Open Font License 1.1 (https://openfontlicense.org). Subset to Latin characters as woff2.
-Body text uses VT323 so all copy is pixel-style (replaces DotGothic16).
+Inter (The Inter Project Authors, https://github.com/rsms/inter) and JetBrains Mono (The JetBrains Mono
+Project Authors, https://github.com/JetBrains/JetBrainsMono), both from Google Fonts under the
+SIL Open Font License 1.1 (https://openfontlicense.org). Subset to Latin characters as woff2
+(Inter pinned to weights 400-700). The site build embeds them in each page.
