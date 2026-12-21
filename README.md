@@ -20,7 +20,7 @@ The old private test gateway (port 8080) is retired and is no longer running.
 Mascot: an 8-bit sumo frog (v4 look: pixel art, synthwave sunset, high contrast). Page headers, the
 token logo and the miner window icon are Pixy's. The site is built by `scripts/build_site.py`.
 
-Docs: [whitepaper](docs/whitepaper.md) · [mining guide](docs/mining-guide.md) · [payout address](docs/payout-address.md).
+Docs: [whitepaper](docs/whitepaper.md) · [mining guide](docs/mining-guide.md) · [payout address](payout-address.md).
 
 ## Local config
 
@@ -38,8 +38,9 @@ with the picture at `docs/sumo_logo.png` (Pixy's belt-knot coin). Planned GitHub
 `https://lebongo420.github.io/sumofrog/metadata.json` and
 `https://lebongo420.github.io/sumofrog/sumo_logo.png`.
 The same metadata is in `assets/metadata.example.json`. Do not use the gitignored
-`assets/metadata.json`. Creating or locking on-chain metadata (`is_mutable` off) is pending
-Josh's confirmation of the final name and picture link.
+`assets/metadata.json`. The on-chain metadata (name **Sumo Frog**, symbol **SUMO**) is live on
+devnet since 18 Dec 2026 and is still editable (`is_mutable = true`). Locking it
+(`is_mutable` off) is a launch-day step that needs Josh's yes.
 
 
 ## The rules
@@ -183,7 +184,7 @@ somewhere else, e.g. `?rpc=https://api.devnet.solana.com`.
   | `mine_to`, normal block | 20,622 |
 
 - **Using AI on this code:** read [`AGENTS.md`](AGENTS.md) first. Agents load
-  [`docs/solana-prompt.md`](docs/solana-prompt.md) (Jump Crypto's Solana prompt, Apache 2.0)
+  [`solana-prompt.md`](solana-prompt.md) (Jump Crypto's Solana prompt, Apache 2.0)
   before editing the program. It is written for Pinocchio; this program uses Anchor, so skip
   the Pinocchio parts.
 - **Retired private test network:** `server/` is the old private-chain validator and gateway

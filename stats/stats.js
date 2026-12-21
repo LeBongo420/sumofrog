@@ -49,13 +49,20 @@ async function loadStats(url, cfg) {
   const info = await rpc(url, "getAccountInfo", [cfg.config, { encoding: "base64", commitment: "confirmed" }]);
   if (!info.value) throw new Error("Config account not found: is Sumo Frog deployed on this network?");
   const c = decodeConfig(b64bytes(info.value.data[0]));
-  const largest = await rpc(url, "getTokenLargestAccounts", [cfg.mint, { commitment: "confirmed" }]);
-  const accs = largest.value.filter((a) => a.amount !== "0");
-  let top = [];
-  if (accs.length) {
-    const parsed = await rpc(url, "getMultipleAccounts", [accs.map((a) => a.address), { encoding: "jsonParsed" }]);
-    top = accs.map((a, i) => ({ owner: parsed.value[i]?.data?.parsed?.info?.owner ?? a.address,
-      amount: Number(BigInt(a.amount)) / 1e9 }));
+  // Top miners is optional: the public devnet RPC often rate-limits getTokenLargestAccounts (HTTP 429).
+  // A failure here must not hide the main stats, so it returns top = null and the page shows a note instead.
+  let top = null;
+  try {
+    const largest = await rpc(url, "getTokenLargestAccounts", [cfg.mint, { commitment: "confirmed" }]);
+    const accs = largest.value.filter((a) => a.amount !== "0");
+    top = [];
+    if (accs.length) {
+      const parsed = await rpc(url, "getMultipleAccounts", [accs.map((a) => a.address), { encoding: "jsonParsed" }]);
+      top = accs.map((a, i) => ({ owner: parsed.value[i]?.data?.parsed?.info?.owner ?? a.address,
+        amount: Number(BigInt(a.amount)) / 1e9 }));
+    }
+  } catch (e) {
+    top = null;
   }
   const sigs = await rpc(url, "getSignaturesForAddress", [cfg.config, { limit: 15, commitment: "confirmed" }]);
   const recent = sigs.filter((s) => !s.err).map((s) => ({ sig: s.signature, time: s.blockTime }));

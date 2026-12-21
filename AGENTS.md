@@ -8,7 +8,7 @@ commit anything in `.keys/` or `.env`.
 
 ## Before you edit `programs/sumofrog/src/lib.rs`
 
-1. **Load [`docs/solana-prompt.md`](docs/solana-prompt.md)** (Jump Crypto's core Solana prompt).
+1. **Load [`solana-prompt.md`](solana-prompt.md)** (Jump Crypto's core Solana prompt).
    It says how the Solana runtime actually behaves and lists common false alarms (reentrancy guards,
    "floats are non-deterministic", etc.). Don't add code to defend against those.
 2. **Anchor, not Pinocchio.** The prompt targets Pinocchio; ignore its §4 and the Pinocchio

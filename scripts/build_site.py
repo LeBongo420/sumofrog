@@ -154,6 +154,8 @@ section.doc { padding:48px 0 72px; border-top:1px solid #1b2133; }
 .card.hi b { font-size:26px; color:var(--teal); }
 #err:not(:empty) { padding:12px 16px; background:#fff; color:#000; border-radius:8px; margin:0 0 24px; font-weight:600; }
 #err:not(:empty)::before { content:"!! "; font-weight:700; }
+.topmsg:not(:empty) { padding:12px 16px; background:#fff; color:#000; border:2px solid #000; border-radius:8px; margin:0 0 16px; font-weight:600; }
+.topmsg:not(:empty)::before { content:"Note: "; font-weight:700; }
 .live h2 { font-size:24px; margin:36px 0 14px; }
 .live .tablewrap td:first-child { font-family:"JetBrains Mono", monospace; }
 @media (max-width:860px) {
@@ -242,9 +244,9 @@ DONE = [
     "Windows desktop miner (v0.6.4) with payout address and withdraw",
     "Whitepaper, mining guide and a public devnet stats page",
     "Yearly halving schedule: 20 SUMO per block, halving every 525,600 blocks",
+    "Token name and logo on-chain on devnet (live, and still editable)",
 ]
 PLANNED = [
-    "Put the token's name and logo on-chain on devnet",
     "Decide whether to lock the name and logo at launch",
     "More testing and fixes on devnet",
     "Give up the upgrade key once testing is complete, so the rules can no longer change",
@@ -384,7 +386,8 @@ STATS_BODY = f"""<section class="hero page-hero"><div class="inner"><p class="ey
 <p id="err" role="alert"></p>
 <div class="grid" id="cards"></div>
 <h2>Top miners</h2>
-<div class="tablewrap"><table id="top"><tr><th>#</th><th>WALLET</th><th>SUMO</th></tr></table></div>
+<p id="topmsg" class="topmsg" role="status"></p>
+<div class="tablewrap" id="topwrap"><table id="top"><tr><th>#</th><th>WALLET</th><th>SUMO</th></tr></table></div>
 <h2>Recent activity</h2>
 <div class="tablewrap"><table id="recent"><tr><th>WHEN</th><th>TRANSACTION</th></tr></table></div>
 </div></section>
@@ -417,10 +420,21 @@ const fmt = (n) => Number(n).toLocaleString("en-GB", { maximumFractionDigits: 2 
 for (const [id, addr] of [["plink", SUMO.program_id], ["mlink", SUMO.mint]]) {
   const a = document.getElementById(id); const u = ex("address", addr); if (u) a.href = u; a.textContent = short(addr);
 }
+// "12 min ago", "5 hours ago", or "31 days ago (20 Nov 2026)" for anything a day or older.
+function formatLastBlock(lastSolveTs, blocksMined, nowMs = Date.now()) {
+  if (!(blocksMined > 0n)) return "none yet";
+  const ts = Number(lastSolveTs);
+  const ago = Math.max(0, Math.round(nowMs / 1000 - ts));
+  if (ago < 60) return ago + "s ago";
+  if (ago < 3600) return Math.min(59, Math.round(ago / 60)) + " min ago";
+  if (ago < 86400) { const h = Math.floor(ago / 3600); return h + (h === 1 ? " hour ago" : " hours ago"); }
+  const d = Math.floor(ago / 86400);
+  const date = new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" });
+  return d + (d === 1 ? " day ago" : " days ago") + " (" + date + ")";
+}
 async function refresh() {
   try {
     const { config: c, top, recent } = await loadStats(RPC, SUMO);
-    const ago = Math.round(Date.now() / 1000 - Number(c.lastSolveTs));
     const nextHalving = (c.blocksMined / c.halvingInterval + 1n) * c.halvingInterval;
     const cards = [
       ["BLOCKS MINED", fmt(c.blocksMined), true],
@@ -429,12 +443,22 @@ async function refresh() {
       ["DIFFICULTY", c.difficultyBits.toFixed(2) + " bits"],
       ["GUESSES PER BLOCK", "~" + fmt(2 ** c.difficultyBits / 1e6) + "M"],
       ["SUPPLY", fmt(Number(c.totalMinted) / 1e9) + " / " + fmt(Number(c.maxSupply) / 1e9)],
-      ["LAST BLOCK", c.blocksMined > 0n ? (ago < 120 ? ago + "s ago" : Math.round(ago / 60) + " min ago") : "none yet"],
+      ["LAST BLOCK", formatLastBlock(c.lastSolveTs, c.blocksMined)],
       ["TARGET BLOCK TIME", c.targetBlockTime + "s"],
     ];
     document.getElementById("cards").innerHTML = cards.map(([k, v, hi]) => `<div class="card${hi ? " hi" : ""}">${k}<b>${v}</b></div>`).join("");
-    document.getElementById("top").innerHTML = "<tr><th>#</th><th>WALLET</th><th>SUMO</th></tr>" +
-      top.map((t, i) => `<tr><td>${i + 1}</td><td>${link(ex("address", t.owner), `<code>${short(t.owner)}</code>`)}</td><td>${fmt(t.amount)}</td></tr>`).join("");
+    // Top miners is loaded separately: if it is rate-limited or fails, the main stats above still show.
+    const topmsg = document.getElementById("topmsg");
+    const topwrap = document.getElementById("topwrap");
+    if (top) {
+      document.getElementById("top").innerHTML = "<tr><th>#</th><th>WALLET</th><th>SUMO</th></tr>" +
+        top.map((t, i) => `<tr><td>${i + 1}</td><td>${link(ex("address", t.owner), `<code>${short(t.owner)}</code>`)}</td><td>${fmt(t.amount)}</td></tr>`).join("");
+      topmsg.textContent = "";
+      topwrap.hidden = false;
+    } else {
+      topmsg.textContent = "Top miners list is temporarily unavailable (Solana's public devnet connection may be rate-limiting it). The stats above are up to date. Try refreshing in a moment.";
+      topwrap.hidden = true;
+    }
     document.getElementById("recent").innerHTML = "<tr><th>WHEN</th><th>TRANSACTION</th></tr>" +
       recent.map((r) => `<tr><td>${r.time ? new Date(r.time * 1000).toLocaleString("en-GB") : "?"}</td><td>${link(ex("tx", r.sig), `<code>${short(r.sig)}</code>`)}</td></tr>`).join("");
     document.getElementById("err").textContent = "";
@@ -456,19 +480,10 @@ def stats_page():
     print("wrote stats/index.html and docs/stats/index.html")
 
 
-def save_jpeg(src, dest, max_w=1200, quality=85):
-    im = Image.open(src).convert("RGB")
-    if im.width > max_w:
-        height = int(round(im.height * max_w / im.width))
-        im = im.resize((max_w, height), Image.Resampling.LANCZOS)
-    im.save(dest, "JPEG", quality=quality, optimize=True)
-
-
 def images():
     pixy = os.path.join(ROOT, "art", "pixy")
-    hdr = Image.open(os.path.join(V4, "site_header.png")).convert("RGB").crop((0, 0, 960, 144))
     frog = Image.open(os.path.join(V4, "sumo_frog_512.png")).convert("RGBA")
-    # Pixy's $SUMO token: favicon and small logo. Home still uses the thin v4 header.
+    # Pixy's $SUMO token: favicon and small logo.
     # The frog stays the mascot (headers + sumo_frog.png). The token picture is
     # Pixy's belt-knot coin (sumo_logo.png), copied from token_256 below.
     token_256 = os.path.join(pixy, "token_256.png")
@@ -478,15 +493,11 @@ def images():
     touch = frog_icon.resize((180, 180), Image.Resampling.NEAREST)
     for d in ("docs", "stats"):
         dest = os.path.join(ROOT, d)
-        hdr.save(os.path.join(dest, "sumo_header.png"), optimize=True)
         shutil.copy(token_256, os.path.join(dest, "sumo_logo.png"))
         shutil.copy(token_32, os.path.join(dest, "favicon-32.png"))
         shutil.copy(token_16, os.path.join(dest, "favicon-16.png"))
         frog_icon.save(os.path.join(dest, "sumo_frog_icon.png"), optimize=True)
         touch.save(os.path.join(dest, "apple-touch-icon.png"), optimize=True)
-    save_jpeg(os.path.join(pixy, "header_guide.jpg"), os.path.join(ROOT, "docs", "header_guide.jpg"))
-    save_jpeg(os.path.join(pixy, "header_whitepaper.jpg"), os.path.join(ROOT, "docs", "header_whitepaper.jpg"))
-    save_jpeg(os.path.join(pixy, "header_stats.jpg"), os.path.join(ROOT, "stats", "header_stats.jpg"))
     # Mascot frog still served at docs/sumo_frog.png (copies in stats/ and assets/ too).
     # Other pages may use it. Token metadata picture is docs/sumo_logo.png, not this file.
     meta = Image.new("RGBA", (512, 512), (14, 16, 48, 255))
@@ -494,7 +505,7 @@ def images():
     meta.convert("RGB").save(os.path.join(ROOT, "stats", "sumo_frog.png"), optimize=True)
     shutil.copy(os.path.join(ROOT, "stats", "sumo_frog.png"), os.path.join(ROOT, "assets", "sumo_frog.png"))
     shutil.copy(os.path.join(ROOT, "stats", "sumo_frog.png"), os.path.join(ROOT, "docs", "sumo_frog.png"))
-    print("wrote header, token logo and mascot frog images")
+    print("wrote token logo and mascot frog images")
 
 
 
@@ -512,15 +523,13 @@ DEVNET_HOST = "api.devnet.solana.com"
 # Web files copied into a publish folder. Source markdown, fonts and screens stay out.
 DOCS_PUBLISH = (
     "index.html", "mining-guide.html", "whitepaper.html",
-    "sumo_header.png", "sumo_logo.png", "sumo_frog_icon.png", "sumo_frog.png",
+    "sumo_logo.png", "sumo_frog_icon.png", "sumo_frog.png",
     "favicon-16.png", "favicon-32.png", "apple-touch-icon.png",
-    "header_guide.jpg", "header_whitepaper.jpg",
     "metadata.json",
 )
 STATS_PUBLISH = (
-    "index.html", "stats.js", "sumo_header.png", "sumo_logo.png", "sumo_frog_icon.png",
+    "index.html", "stats.js", "sumo_logo.png", "sumo_frog_icon.png",
     "sumo_frog.png", "favicon-16.png", "favicon-32.png", "apple-touch-icon.png",
-    "header_stats.jpg",
 )
 # Files copied into docs/stats/ (the GitHub Pages copy). sumo_config.js is written
 # separately from the example, never from the gitignored live stats/sumo_config.js.
