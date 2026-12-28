@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Generate docs/mine/index.html using the same fonts/CSS as the rest of the site."""
+import base64
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import build_site as b
+
+FONTS = b.FONTS
+CSS = b.CSS
+NOTICE_LONG = b.NOTICE_LONG
+GITHUB = b.GITHUB
+X_URL = b.X_URL
+
+def font_face(family, file, weight):
+    data = base64.b64encode(open(os.path.join(FONTS, file), "rb").read()).decode()
+    return (f'@font-face {{ font-family:"{family}"; src:url(data:font/woff2;base64,{data}) format("woff2"); '
+            f'font-weight:{weight}; font-display:swap; }}')
+
+EXTRA = """
+.mine-banner { margin: 20px 0 0; padding: 14px 16px; border: 1px solid var(--violet); border-left: 6px solid var(--violet);
+  border-radius: 10px; background: #141028; color: #fff; font: 600 14px/1.45 "JetBrains Mono", monospace; letter-spacing: .04em; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; margin: 0 0 18px; }
+.panel h2 { font-size: 20px; margin: 0 0 12px; }
+.panel p.help { color: var(--mute); font-size: 15px; margin: 0 0 14px; }
+.field { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
+.field label { font: 600 13px/1 "JetBrains Mono", monospace; letter-spacing: .06em; color: var(--mute); text-transform: uppercase; }
+.field input[type=text], .field input[type=url] {
+  font: 500 15px/1.4 "JetBrains Mono", monospace; padding: 12px 14px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg2); color: #fff; width: 100%; }
+.field input:focus { border-color: var(--teal); outline: none; }
+.err { color: #fff; background: #3a1520; border: 1px solid #ff6b8a; border-left: 6px solid #ff6b8a;
+  border-radius: 8px; padding: 10px 12px; font-size: 14px; margin: 8px 0; }
+.confirm { border: 2px solid var(--teal); background: #0a1c19; border-radius: 12px; padding: 16px; margin-top: 10px; }
+.confirm code, .mono, .addr {
+  font: 600 14px/1.5 "JetBrains Mono", monospace; word-break: break-all; color: #fff; display: block; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.btn[disabled] { opacity: .45; cursor: not-allowed; }
+.btn.danger { border-color: #ff6b8a; color: #ffd0da; }
+.btn.danger:hover { border-color: #ff8aa3; color: #fff; }
+.btn.go { font-size: 18px; padding: 16px 28px; }
+.tele { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 18px 0; }
+.tele .card { background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.tele .card .k { font: 600 12px/1 "JetBrains Mono", monospace; letter-spacing: .08em; color: var(--mute); text-transform: uppercase; }
+.tele .card .v { font: 700 22px/1.2 "JetBrains Mono", monospace; color: #fff; margin-top: 8px; word-break: break-word; }
+#status-badge { display: inline-flex; align-items: center; gap: 8px; font: 700 14px/1 "JetBrains Mono", monospace;
+  letter-spacing: .06em; padding: 10px 14px; border-radius: 999px; border: 2px solid var(--line); background: var(--bg2); }
+#status-badge[data-state="idle"] { border-color: var(--line); }
+#status-badge[data-state="mining"] { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); }
+#status-badge[data-state="submit"] { border-color: var(--violet); }
+#status-badge[data-state="paused"] { border-color: #e6c35c; }
+#status-badge[data-state="error"] { border-color: #ff6b8a; }
+.bg-notice { margin: 12px 0; padding: 12px 14px; border: 2px dashed #e6c35c; border-radius: 10px;
+  background: #241c08; color: #fff; font-weight: 600; }
+.activity { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--bg2); }
+.activity li { padding: 10px 14px; border-bottom: 1px solid #1b2133; font-size: 14px; color: var(--mute); }
+.activity li:last-child { border-bottom: 0; }
+.activity .log-tag { color: var(--teal); font: 600 12px/1 "JetBrains Mono", monospace; }
+.activity a { margin-left: 6px; }
+details.adv { margin-top: 18px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; background: var(--bg2); }
+details.adv summary { cursor: pointer; font-weight: 650; color: #fff; }
+.reason { color: var(--mute); font-size: 14px; margin: 8px 0 0; min-height: 1.2em; }
+.range-wrap { display: flex; align-items: center; gap: 14px; margin: 12px 0 4px; }
+.range-wrap input[type=range] { flex: 1; }
+@media (max-width: 800px) {
+  .tele { grid-template-columns: 1fr 1fr; }
+  .tele .card .v { font-size: 18px; }
+}
+@media (max-width: 520px) {
+  .tele { grid-template-columns: 1fr; }
+}
+"""
+
+fonts = (font_face("Inter", "Inter-latin.woff2", "400 700") + "\n"
+         + font_face("JetBrains Mono", "JetBrainsMono-latin.woff2", "400 700"))
+
+nav = (
+  '<a href="../index.html">Home</a>'
+  '<a href="../stats/">Stats</a>'
+  '<a href="../mining-guide.html">Guide</a>'
+)
+
+body = f"""
+<section class="hero" style="padding-bottom:12px">
+  <div class="inner">
+    <p class="eyebrow">Hidden devnet test page</p>
+    <h1 style="font-size:clamp(32px,4.5vw,48px)">Sumo Frog — Devnet Browser Miner</h1>
+    <p class="lede">Mine test $SUMO in this tab. No download, no Python. Rewards go to the payout address you confirm below.
+      The temporary fee wallet only pays tiny devnet fees.</p>
+    <div class="mine-banner" role="note">DEVNET ONLY · TEST COINS · NO MONETARY VALUE</div>
+  </div>
+</section>
+
+<div class="inner" style="padding-bottom:48px">
+  <div class="panel" id="step-payout">
+    <h2>Step 1 — Payout address</h2>
+    <p class="help">Paste your wallet's <strong>PUBLIC</strong> address. Never paste a seed phrase, private key, or key file.
+      Mined $SUMO goes here.</p>
+    <div class="field">
+      <label for="payout-input">Public wallet address</label>
+      <input id="payout-input" type="text" autocomplete="off" spellcheck="false" placeholder="Your Solana public address">
+    </div>
+    <div id="payout-error" class="err" style="display:none"></div>
+    <div class="row">
+      <button type="button" class="btn primary" id="btn-payout-check">Check address</button>
+    </div>
+    <div id="payout-confirm" class="confirm" hidden>
+      <p style="margin:0 0 8px;color:var(--mute)">Confirm this exact payout address:</p>
+      <code id="payout-confirm-addr" class="addr"></code>
+      <div class="row" style="margin-top:12px">
+        <button type="button" class="btn primary" id="btn-payout-confirm">Confirm payout address</button>
+        <button type="button" class="btn" id="btn-payout-cancel">Cancel</button>
+      </div>
+    </div>
+    <div id="payout-saved" hidden>
+      <p class="help" style="margin-bottom:6px">Saved payout address</p>
+      <code id="payout-saved-addr" class="addr"></code>
+      <div class="row" style="margin-top:12px">
+        <button type="button" class="btn" id="btn-payout-change">Change</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="step-fee">
+    <h2>Step 2 — Temporary fee wallet</h2>
+    <p class="help">This temporary browser wallet only pays tiny <strong>devnet</strong> transaction fees.
+      Your $SUMO rewards go straight to your payout address above. Never send real money here.</p>
+    <div class="field">
+      <label>Fee wallet address</label>
+      <code id="fee-addr" class="addr">…</code>
+    </div>
+    <div class="row">
+      <button type="button" class="btn" id="btn-copy-fee">Copy address</button>
+      <button type="button" class="btn" id="btn-faucet">Open Devnet Faucet</button>
+      <button type="button" class="btn" id="btn-refresh">Refresh balances</button>
+      <button type="button" class="btn" id="btn-sweep">Sweep leftover test SOL</button>
+      <button type="button" class="btn danger" id="btn-forget">Forget fee wallet</button>
+    </div>
+    <div class="tele" style="margin-top:16px">
+      <div class="card"><div class="k">Fee wallet SOL</div><div class="v" id="fee-sol">—</div></div>
+      <div class="card"><div class="k">Payout wallet SUMO</div><div class="v" id="payout-sumo">—</div></div>
+      <div class="card"><div class="k">Status</div><div class="v" style="font-size:14px"><span id="status-badge" data-state="idle">[IDLE]</span></div></div>
+    </div>
+  </div>
+
+  <div class="panel" id="step-mine">
+    <h2>Step 3 — Live mining console</h2>
+    <div id="bg-notice" class="bg-notice" hidden>This tab is in the background. Browsers throttle background tabs — hash rate will drop or pause. Bring this tab to the front to mine at full speed.</div>
+    <div class="row" style="margin:8px 0 4px">
+      <button type="button" class="btn primary go" id="btn-start">Start Mining</button>
+      <button type="button" class="btn" id="btn-stop" disabled>Stop Mining</button>
+    </div>
+    <p class="reason" id="start-reason"></p>
+    <div class="range-wrap">
+      <label for="thread-range" style="font:600 13px/1 'JetBrains Mono',monospace;color:var(--mute);letter-spacing:.06em;text-transform:uppercase">Threads</label>
+      <input id="thread-range" type="range" min="1" max="4" value="2">
+      <span id="thread-label" class="mono" style="min-width:4.5em">2 / 4</span>
+    </div>
+    <div class="tele">
+      <div class="card"><div class="k">Hash rate</div><div class="v" id="hash-rate">0 H/s</div></div>
+      <div class="card"><div class="k">Guesses this session</div><div class="v" id="guess-num">0</div></div>
+      <div class="card"><div class="k">Devnet block #</div><div class="v" id="block-num">—</div></div>
+      <div class="card"><div class="k">Difficulty</div><div class="v" id="difficulty">—</div></div>
+      <div class="card"><div class="k">Mined supply</div><div class="v" id="supply">—</div></div>
+      <div class="card"><div class="k">Network</div><div class="v" style="font-size:16px">devnet</div></div>
+    </div>
+    <h3 class="sub">Activity log</h3>
+    <ul class="activity" id="activity" aria-live="polite"></ul>
+
+    <details class="adv" id="advanced">
+      <summary>Advanced</summary>
+      <div class="field" style="margin-top:14px">
+        <label for="rpc-input">Custom Devnet RPC URL</label>
+        <input id="rpc-input" type="url" spellcheck="false" placeholder="https://api.devnet.solana.com">
+      </div>
+      <div class="row">
+        <button type="button" class="btn" id="btn-rpc-save">Save RPC</button>
+        <button type="button" class="btn" id="btn-bench">Run local speed benchmark (5s)</button>
+      </div>
+      <p id="bench-result" class="reason"></p>
+    </details>
+  </div>
+</div>
+"""
+
+html = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Devnet Browser Miner: Sumo Frog ($SUMO)</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="../favicon-16.png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<style>{fonts}
+{CSS}{EXTRA}</style></head>
+<body><a class="skip" href="#main">Skip to content</a>
+<header class="site"><div class="bar"><a class="brand" href="../index.html"><img src="../sumo_logo.png" alt="$SUMO logo: a navy coin with a cream sumo belt knot" width="40" height="40"><span>SUMO FROG</span></a>
+<nav aria-label="Main">{nav}</nav><span class="chip">DEVNET</span></div></header>
+<main id="main">
+{body}
+</main>
+<footer class="site"><div class="inner"><div class="notice big" role="note"><strong class="tagline">NOTICE</strong><p>{NOTICE_LONG}</p></div>
+<p class="made">Hidden test page · Author: lebongo420 · <a href="{X_URL}">@lebongo420</a> · <a href="{GITHUB}">GitHub</a> · Coin logo by Pixy</p></div></footer>
+<script src="../stats/sumo_config.js"></script>
+<script src="sha256.js"></script>
+<script src="solana.js"></script>
+<script src="mine.js"></script>
+</body></html>
+"""
+
+out = os.path.join(ROOT, "docs", "mine", "index.html")
+os.makedirs(os.path.dirname(out), exist_ok=True)
+open(out, "w", encoding="utf-8").write(html)
+print("wrote", out, "bytes", len(html))

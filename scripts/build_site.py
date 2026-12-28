@@ -13,6 +13,7 @@ Fonts (Inter and JetBrains Mono, SIL OFL, Latin subset) are embedded in each pag
 self-contained file plus its images. Usage: python3 scripts/build_site.py  (needs `markdown`, Pillow)
 """
 import argparse
+import sys
 import base64
 import os
 import re
@@ -534,6 +535,11 @@ STATS_PUBLISH = (
 # Files copied into docs/stats/ (the GitHub Pages copy). sumo_config.js is written
 # separately from the example, never from the gitignored live stats/sumo_config.js.
 STATS_ASSET_FILES = tuple(n for n in STATS_PUBLISH if n != "index.html")
+# Hidden browser-miner test page (unlinked from homepage). Copied as docs/mine/* when staging.
+MINE_PUBLISH = (
+    "index.html", "mine.js", "worker.js", "sha256.js", "solana.js",
+)
+
 
 
 def is_same_or_inside(path, parent):
@@ -767,8 +773,31 @@ def stage_public_site(dest, kind="devnet"):
                 raise SystemExit("publish guard failed: staged config is the live file")
         except OSError:
             pass
+        # Hidden browser miner (unlinked). Only tracked files under docs/mine/.
+    mine_dest = os.path.join(dest, "mine")
+    if os.path.lexists(mine_dest):
+        raise SystemExit("refusing to write mine into a non-empty folder")
+    os.makedirs(mine_dest, exist_ok=True)
+    for name in MINE_PUBLISH:
+        rel = os.path.join("docs", "mine", name)
+        src = require_tracked(rel)
+        if not os.path.isfile(src):
+            raise SystemExit(f"missing docs/mine/{name}")
+        copy_file_atomic(src, os.path.join(mine_dest, name))
     print("staged public site in", dest, f"(stats config: {kind})")
     return dest
+
+
+
+def mine_page():
+    """Rebuild docs/mine/index.html (hidden browser miner). JS assets live in docs/mine/."""
+    gen = os.path.join(ROOT, "scripts", "gen_mine_page.py")
+    if not os.path.isfile(gen):
+        print("mine page: scripts/gen_mine_page.py missing; left docs/mine/ as-is")
+        return
+    import subprocess
+    subprocess.check_call([sys.executable, gen], cwd=ROOT)
+    print("wrote docs/mine/index.html")
 
 
 def main(argv=None):
@@ -784,6 +813,7 @@ def main(argv=None):
     whitepaper_page()
     guide_page()
     stats_page()
+    mine_page()
 
 
 if __name__ == "__main__":

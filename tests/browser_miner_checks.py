@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Offline + live-devnet checks for the Sumo Frog browser miner (docs/mine/)."""
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MINE = os.path.join(ROOT, "docs", "mine")
+passed = 0
+
+
+def ok(name, cond):
+    global passed
+    assert cond, name
+    passed += 1
+
+
+def main():
+    for name in ("index.html", "mine.js", "worker.js", "sha256.js", "solana.js"):
+        path = os.path.join(MINE, name)
+        ok(f"docs/mine/{name} exists", os.path.isfile(path))
+        text = open(path, encoding="utf-8", errors="replace").read()
+        ok(f"docs/mine/{name} has no banned substring", re.search(r"nonc", text, re.I) is None)
+        low = text.lower()
+        ok(f"docs/mine/{name} has no external script CDN",
+           "unpkg.com" not in low and "jsdelivr" not in low and "cdnjs." not in low
+           and "nacl.js" not in low and "tweetnacl" not in low)
+    ok("nacl.js not present", not os.path.exists(os.path.join(MINE, "nacl.js")))
+
+    for rel in ("docs/index.html", "docs/mining-guide.html", "docs/whitepaper.html", "docs/stats/index.html"):
+        html = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+        ok(f"{rel} does not link to mine/", "mine/" not in html and 'href="mine' not in html)
+
+    cross = subprocess.run(["node", os.path.join(ROOT, "tests", "browser_miner_crosscheck.js")],
+                           cwd=ROOT, capture_output=True, text=True)
+    ok("browser_miner_crosscheck.js exit 0", cross.returncode == 0)
+    if cross.returncode != 0:
+        print(cross.stdout); print(cross.stderr); raise SystemExit(1)
+    for line in cross.stdout.strip().splitlines():
+        if line.startswith("OK "):
+            ok(line[3:], True)
+
+    live = subprocess.run(["node", os.path.join(ROOT, "tests", "browser_miner_live_devnet.js")],
+                          cwd=ROOT, capture_output=True, text=True, timeout=90)
+    ok("browser_miner_live_devnet.js exit 0", live.returncode == 0)
+    if live.returncode != 0:
+        print(live.stdout); print(live.stderr); raise SystemExit(1)
+    for line in live.stdout.strip().splitlines():
+        if line.startswith("OK "):
+            ok(line[3:], True)
+
+    print(f"browser miner checks: {passed} passed")
+
+
+if __name__ == "__main__":
+    main()
