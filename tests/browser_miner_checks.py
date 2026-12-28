@@ -41,6 +41,27 @@ def main():
         if line.startswith("OK "):
             ok(line[3:], True)
 
+    beh = subprocess.run(["node", os.path.join(ROOT, "tests", "browser_miner_behaviour.js")],
+                         cwd=ROOT, capture_output=True, text=True, timeout=240)
+    ok("browser_miner_behaviour.js exit 0", beh.returncode == 0)
+    if beh.returncode != 0:
+        print(beh.stdout); print(beh.stderr); raise SystemExit(1)
+    if beh.stdout.startswith("SKIP"):
+        print(beh.stdout.strip())
+    for line in beh.stdout.strip().splitlines():
+        if line.startswith("OK "):
+            ok(line[3:], True)
+
+    gen = open(os.path.join(ROOT, "scripts", "gen_mine_page.py"), encoding="utf-8").read()
+    ok("scripts/gen_mine_page.py has no banned substring", re.search(r"nonc", gen, re.I) is None)
+    html = open(os.path.join(MINE, "index.html"), encoding="utf-8").read()
+    ok("mine hero is a single column", 'class="hero mine-hero"' in html and "mine-hero-inner" in html)
+    mine_js = open(os.path.join(MINE, "mine.js"), encoding="utf-8").read()
+    ok("explorer links use noopener noreferrer", 'a.rel = "noopener noreferrer";' in mine_js)
+    sol = open(os.path.join(MINE, "solana.js"), encoding="utf-8").read()
+    ok("Token-2022 program id is blocked as a payout", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" in sol)
+    ok("devnet genesis hash constant present", "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" in sol)
+
     live = subprocess.run(["node", os.path.join(ROOT, "tests", "browser_miner_live_devnet.js")],
                           cwd=ROOT, capture_output=True, text=True, timeout=90)
     ok("browser_miner_live_devnet.js exit 0", live.returncode == 0)

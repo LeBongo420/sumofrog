@@ -193,6 +193,21 @@ details.adv summary { cursor: pointer; font-weight: 650; color: #fff; }
 .reason { color: var(--mute); font-size: 14px; margin: 8px 0 0; min-height: 1.2em; }
 .range-wrap { display: flex; align-items: center; gap: 14px; margin: 12px 0 4px; }
 .range-wrap input[type=range] { flex: 1; }
+/* Hero: the shared site CSS lays .hero > .inner out as a 2-column grid (text | art).
+   This page has no art, so keep the eyebrow, title, intro and notice in one clean column. */
+.mine-hero > .inner.mine-hero-inner { display: flex; flex-direction: column; align-items: flex-start; gap: 0; max-width: 1120px; }
+.mine-hero .eyebrow { margin: 0 0 14px; color: #5ff0dc; }
+.mine-hero h1 { margin: 0 0 18px; max-width: 820px; color: #fff; }
+.mine-hero .lede { margin: 0 0 22px; max-width: 680px; color: #e3e7f2; }
+.mine-hero .mine-banner { margin: 0; width: 100%; max-width: 680px; box-sizing: border-box; }
+@media (max-width: 860px) {
+  .mine-hero > .inner.mine-hero-inner { display: flex; flex-direction: column; }
+}
+@media (max-width: 520px) {
+  .mine-hero .eyebrow { margin-bottom: 10px; }
+  .mine-hero h1 { margin-bottom: 14px; }
+  .mine-hero .lede { margin-bottom: 18px; font-size: 17px; }
+}
 @media (max-width: 800px) {
   .tele { grid-template-columns: 1fr 1fr; }
   .tele .card .v { font-size: 18px; }
@@ -206,8 +221,8 @@ details.adv summary { cursor: pointer; font-weight: 650; color: #fff; }
 <nav aria-label="Main"><a href="../index.html">Home</a><a href="../stats/">Stats</a><a href="../mining-guide.html">Guide</a></nav><span class="chip">DEVNET</span></div></header>
 <main id="main">
 
-<section class="hero" style="padding-bottom:12px">
-  <div class="inner">
+<section class="hero mine-hero" style="padding-bottom:12px">
+  <div class="inner mine-hero-inner">
     <p class="eyebrow">Hidden devnet test page</p>
     <h1 style="font-size:clamp(32px,4.5vw,48px)">Sumo Frog — Devnet Browser Miner</h1>
     <p class="lede">Mine test $SUMO in this tab. No download, no Python. Rewards go to the payout address you confirm below.

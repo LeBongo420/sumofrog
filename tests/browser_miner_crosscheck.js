@@ -68,4 +68,104 @@ function fromHex(h) { return Uint8Array.from(Buffer.from(h, "hex")); }
   const ix = S.buildMineToIx(v.program, fee.publicKey, v.payout, v.config, v.mint, v.ata, Buffer.from(v.challenge,"hex"), v.guess);
   if (!Buffer.from(ix.data.slice(0,8)).equals(Buffer.from([190,115,82,206,226,21,147,187]))) throw new Error("disc");
   console.log("OK mine_to instruction discriminator + layout");
+
+  // ---- review fixes (28 Dec 2026) ----
+  reject("token-2022", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+  for (const k of S.KNOWN_PROGRAM_IDS) reject("known program " + k, k);
+  if (!S.validatePayoutAddress("8cqARCZNuV88arQ76NmLeb1QBFxoiGqD3YAWFmdw3eDu", settings, feeStr).ok) throw new Error("accept after blocklist");
+  console.log("OK payout validator rejects Token-2022 and other well-known program ids");
+
+  if (S.DEVNET_GENESIS_HASH !== "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG") throw new Error("devnet genesis constant");
+  const realFetch = global.fetch;
+  const seen = [];
+  let answer = null;
+  global.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    seen.push({ url, method: body.method });
+    if (answer instanceof Error) throw answer;
+    return { ok: true, json: async () => ({ jsonrpc: "2.0", id: 1, result: answer }) };
+  };
+  const rejects = async (label, fn) => {
+    let threw = false;
+    try { await fn(); } catch (e) { threw = true; }
+    if (!threw) throw new Error("expected rejection: " + label);
+  };
+  try {
+    answer = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+    const good = await S.verifyDevnetRpc("https://api.devnet.solana.com");
+    if (!good.ok || seen[seen.length - 1].method !== "getGenesisHash") throw new Error("devnet genesis accepted");
+    const local = await S.verifyDevnetRpc("http://127.0.0.1:8899");
+    if (!local.ok) throw new Error("local devnet accepted");
+    answer = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"; // mainnet-beta genesis
+    await rejects("mainnet genesis", () => S.verifyDevnetRpc("https://api.mainnet-beta.solana.com"));
+    answer = "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"; // testnet genesis
+    await rejects("testnet genesis", () => S.verifyDevnetRpc("https://api.testnet.solana.com"));
+    answer = null;
+    await rejects("missing genesis", () => S.verifyDevnetRpc("https://api.devnet.solana.com"));
+    answer = new Error("network down");
+    await rejects("rpc error", () => S.verifyDevnetRpc("https://api.devnet.solana.com"));
+    const before = seen.length;
+    await rejects("bad url scheme", () => S.verifyDevnetRpc("http://evil.example"));
+    if (seen.length !== before) throw new Error("bad url should not be fetched");
+  } finally {
+    global.fetch = realFetch;
+  }
+  console.log("OK verifyDevnetRpc accepts devnet genesis and rejects mainnet/testnet/missing/error");
+
+  const mineJs = fs.readFileSync(path.join(MINE, "mine.js"), "utf8");
+  const html = fs.readFileSync(path.join(MINE, "index.html"), "utf8");
+  const bare = mineJs.split("\n").filter((l) => /localStorage\.(get|set|remove)Item/.test(l) && !/window\.localStorage\./.test(l));
+  if (bare.length) throw new Error("unwrapped localStorage: " + bare.join(" | "));
+  for (const h of ["storageGet", "storageSet", "storageRemove"]) {
+    const i = mineJs.indexOf("function " + h + "(");
+    if (i < 0) throw new Error("missing " + h);
+    const body = mineJs.slice(i, mineJs.indexOf("\n  }", i));
+    if (!/try \{/.test(body) || !/catch/.test(body)) throw new Error(h + " not wrapped in try/catch");
+  }
+  if (!/const storedRpc = storageGet\(LS_RPC\)/.test(mineJs) || !/let payout = storageGet\(LS_PAYOUT\)/.test(mineJs)) {
+    throw new Error("top-level storage reads not using safe helpers");
+  }
+  console.log("OK localStorage reads/writes go through safe try/catch helpers");
+
+  if (!/if \(payout\) \{\s*\/\/ Re-validate a payout restored from storage[\s\S]{0,300}validatePayoutAddress\(payout, settings/.test(mineJs)) {
+    throw new Error("restored payout not re-validated on load");
+  }
+  if (!/validatePayoutAddress\(payout, settings, feeAddrStr\(\)\)/.test(mineJs)) throw new Error("restored payout not re-checked against fee wallet");
+  console.log("OK payout restored from localStorage is re-validated on load");
+
+  if (/a\.rel = "noopener";/.test(mineJs) || !/a\.rel = "noopener noreferrer";/.test(mineJs)) throw new Error("explorer rel");
+  if (!/window\.open\(FAUCET, "_blank", "noopener,noreferrer"\)/.test(mineJs)) throw new Error("faucet rel");
+  for (const m of html.matchAll(/<a\b[^>]*target="_blank"[^>]*>/g)) {
+    if (!/rel="noopener noreferrer"/.test(m[0])) throw new Error("html new-tab link: " + m[0]);
+  }
+  console.log("OK explorer and faucet links use noopener noreferrer");
+
+  const sweep = mineJs.slice(mineJs.indexOf("async function sweepSol()"), mineJs.indexOf("async function forgetFeeWallet()"));
+  if (!/requireDevnet\("Sweep"\)/.test(sweep)) throw new Error("sweep missing devnet check");
+  if (sweep.indexOf("requireDevnet") > sweep.indexOf("sendTransaction")) throw new Error("sweep devnet check after send");
+  if (!/Submitted, waiting for confirmation/.test(sweep) || !/await waitForConfirmation\(sig\)/.test(sweep)) throw new Error("sweep confirmation");
+  if (!/SWEEP", "Confirmed /.test(sweep) || /"Sent /.test(sweep)) throw new Error("sweep confirmed log");
+  if (sweep.indexOf("Submitted, waiting") > sweep.indexOf("waitForConfirmation(sig)")) throw new Error("sweep log order");
+  console.log("OK sweep checks devnet first and waits for on-chain confirmation");
+
+  const start = mineJs.slice(mineJs.indexOf('el.btnStart.addEventListener'), mineJs.indexOf('el.btnStop.addEventListener'));
+  if (!/requireDevnet\("Mining"\)/.test(start) || start.indexOf("requireDevnet") > start.indexOf("startWorkers()")) throw new Error("start devnet check");
+  const save = mineJs.slice(mineJs.indexOf('el.btnRpcSave.addEventListener'), mineJs.indexOf('el.btnBench.addEventListener'));
+  if (!/await S\.verifyDevnetRpc\(r\.url\)/.test(save) || save.indexOf("verifyDevnetRpc") > save.indexOf("storageSet(LS_RPC")) throw new Error("save devnet check");
+  if (!/S\.verifyDevnetRpc\(rpcUrl\)/.test(mineJs.slice(mineJs.indexOf("// boot")))) throw new Error("stored rpc re-checked on boot");
+  console.log("OK mining start, RPC save and stored RPC on load all verify the devnet genesis hash");
+
+  const refresh = mineJs.slice(mineJs.indexOf("async function refreshBalances()"), mineJs.indexOf("async function loadChain()"));
+  if (/if \(!feeKp \|\| !payout\) return/.test(refresh) || !/if \(!feeKp\) return null;/.test(refresh)) throw new Error("refresh skips without payout");
+  if (refresh.indexOf('"getBalance"') > refresh.indexOf("if (!payout)")) throw new Error("fee balance after payout check");
+  const forget = mineJs.slice(mineJs.indexOf("async function forgetFeeWallet()"), mineJs.indexOf("// ---- UI wiring ----"));
+  if (!/lamports = await refreshBalances\(\)/.test(forget) || !/lamports === null \|\| lamports > 0/.test(forget) || !/may be lost/.test(forget)) {
+    throw new Error("forget warning");
+  }
+  console.log("OK fee balance refreshes without a payout and Forget warns when balance > 0 or unknown");
+
+  if (!/class="hero mine-hero"/.test(html) || !/\.mine-hero > \.inner\.mine-hero-inner \{ display: flex; flex-direction: column;/.test(html)) {
+    throw new Error("hero single column");
+  }
+  console.log("OK mine hero uses a single-column layout");
 })().catch((e) => { console.error(e); process.exit(1); });

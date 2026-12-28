@@ -7,6 +7,36 @@
   const ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
   const SYSVAR_RENT = "SysvarRent111111111111111111111111111111111";
   const MPL_TOKEN_METADATA = "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s";
+  const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+  // Solana devnet's genesis hash. Any RPC whose getGenesisHash differs is not devnet.
+  const DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+  // Well-known Solana program / sysvar addresses that are not wallets.
+  const KNOWN_PROGRAM_IDS = [
+    TOKEN_2022_PROGRAM,
+    "ComputeBudget111111111111111111111111111111",
+    "BPFLoaderUpgradeab1e11111111111111111111111",
+    "BPFLoader2111111111111111111111111111111111",
+    "BPFLoader1111111111111111111111111111111111",
+    "Stake11111111111111111111111111111111111111",
+    "Vote111111111111111111111111111111111111111",
+    "Config1111111111111111111111111111111111111",
+    "AddressLookupTab1e1111111111111111111111111",
+    "Ed25519SigVerify111111111111111111111111111",
+    "KeccakSecp256k11111111111111111111111111111",
+    "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+    "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
+    "SysvarC1ock11111111111111111111111111111111",
+    "SysvarRecentB1ockHashes11111111111111111111",
+    "SysvarS1otHashes111111111111111111111111111",
+    "SysvarStakeHistory1111111111111111111111111",
+    "SysvarEpochSchedu1e111111111111111111111111",
+    "SysvarFees111111111111111111111111111111111",
+    "Sysvar1nstructions1111111111111111111111111",
+    "SysvarS1otHistory11111111111111111111111111",
+    "StakeConfig11111111111111111111111111111111",
+    "NativeLoader1111111111111111111111111111111",
+    "Feature111111111111111111111111111111111111",
+  ];
   const MINE_DISC = new Uint8Array([59, 22, 178, 213, 139, 197, 160, 196]);
   const MINE_TO_DISC = new Uint8Array([190, 115, 82, 206, 226, 21, 147, 187]);
   const CONFIG_DISC = new Uint8Array([155, 12, 170, 224, 30, 250, 204, 130]);
@@ -359,7 +389,8 @@
       return { ok: false, error: "That isn't a valid Solana address. Check you copied all of it." };
     }
     const s = b58encode(bytes); // canonical
-    const bad = new Set([SYSTEM_PROGRAM, TOKEN_PROGRAM, ATA_PROGRAM, SYSVAR_RENT, MPL_TOKEN_METADATA, "11111111111111111111111111111111"]);
+    const bad = new Set([SYSTEM_PROGRAM, TOKEN_PROGRAM, ATA_PROGRAM, SYSVAR_RENT, MPL_TOKEN_METADATA,
+      "11111111111111111111111111111111"].concat(KNOWN_PROGRAM_IDS));
     // default pubkey (all zeros)
     if ([...bytes].every((b) => b === 0) || bad.has(s)) {
       return { ok: false, error: "That's a Solana system address, not a wallet." };
@@ -400,6 +431,22 @@
     return { ok: false, error: "RPC must be https:// or http://127.0.0.1 / localhost." };
   }
 
+  // Ask the RPC for its genesis hash and refuse anything that is not Solana devnet.
+  async function verifyDevnetRpc(rpcUrl) {
+    const v = validateRpcUrl(rpcUrl);
+    if (!v.ok) throw new Error(v.error);
+    let hash;
+    try {
+      hash = await rpc(v.url, "getGenesisHash", []);
+    } catch (e) {
+      throw new Error("Could not check whether this RPC is Solana devnet (" + e.message + "). Nothing was sent.");
+    }
+    if (hash !== DEVNET_GENESIS_HASH) {
+      throw new Error("This RPC is not Solana devnet (its genesis hash does not match devnet). Refusing to use it, so nothing can touch mainnet or another network.");
+    }
+    return { ok: true, url: v.url, genesisHash: hash };
+  }
+
   async function rpc(url, method, params) {
     const r = await fetch(url, {
       method: "POST",
@@ -416,13 +463,13 @@
   }
 
   const api = {
-    B58, SYSTEM_PROGRAM, TOKEN_PROGRAM, ATA_PROGRAM, SYSVAR_RENT, MPL_TOKEN_METADATA,
+    B58, SYSTEM_PROGRAM, TOKEN_PROGRAM, ATA_PROGRAM, SYSVAR_RENT, MPL_TOKEN_METADATA, TOKEN_2022_PROGRAM, KNOWN_PROGRAM_IDS, DEVNET_GENESIS_HASH,
     MINE_DISC, MINE_TO_DISC, CONFIG_DISC,
     b58encode, b58decode, b64encode, b64decode, concatBytes, u32LE, u64LE, compactU16,
     generateKeypair, keypairFromSecret, sign, verify, isOnCurve: ed25519OnCurve, ed25519OnCurve,
     findProgramAddress, associatedTokenAddress, decodeConfig,
     buildMessage, signTransaction, buildMineToIx, buildSystemTransferIx, buildMineToTx, buildSweepTx,
-    validatePayoutAddress, validateRpcUrl, rpc, pubkeyStr, encodePubkey,
+    validatePayoutAddress, validateRpcUrl, verifyDevnetRpc, rpc, pubkeyStr, encodePubkey,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else Object.assign(root, { SumoSolana: api });

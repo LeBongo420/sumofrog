@@ -60,8 +60,29 @@
     config: (typeof SUMO !== "undefined" && SUMO.config) || "",
     mint: (typeof SUMO !== "undefined" && SUMO.mint) || "",
   };
-  let rpcUrl = localStorage.getItem(LS_RPC) || DEFAULT_RPC;
-  let payout = localStorage.getItem(LS_PAYOUT) || "";
+  // Safe storage helpers: some private-mode or blocked-storage setups throw on access.
+  let storageBroken = false;
+  function storageGet(key) {
+    try { return window.localStorage.getItem(key); } catch (_) { storageBroken = true; return null; }
+  }
+  function storageSet(key, value) {
+    try { window.localStorage.setItem(key, value); return true; } catch (_) { storageBroken = true; return false; }
+  }
+  function storageRemove(key) {
+    try { window.localStorage.removeItem(key); return true; } catch (_) { storageBroken = true; return false; }
+  }
+
+  const storedRpc = storageGet(LS_RPC);
+  const storedRpcCheck = storedRpc ? S.validateRpcUrl(storedRpc) : null;
+  let rpcUrl = (storedRpcCheck && storedRpcCheck.ok) ? storedRpcCheck.url : DEFAULT_RPC;
+  let payout = storageGet(LS_PAYOUT) || "";
+  let restoredPayoutDropped = false;
+  if (payout) {
+    // Re-validate a payout restored from storage; ignore and clear it if it is no longer valid.
+    const restored = S.validatePayoutAddress(payout, settings, "");
+    if (restored.ok) payout = restored.address;
+    else { payout = ""; restoredPayoutDropped = true; storageRemove(LS_PAYOUT); }
+  }
   let feeKp = null;
   let chain = null; // { challenge, target, blocksMined, ... }
   let workers = [];
@@ -90,7 +111,7 @@
       const a = document.createElement("a");
       a.href = link;
       a.target = "_blank";
-      a.rel = "noopener";
+      a.rel = "noopener noreferrer";
       a.textContent = " view";
       li.appendChild(a);
     }
@@ -116,7 +137,7 @@
   }
 
   async function loadFeeWallet() {
-    const skHex = localStorage.getItem(LS_FEE_SK);
+    const skHex = storageGet(LS_FEE_SK);
     if (skHex) {
       try {
         const sk = new Uint8Array(skHex.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
@@ -125,7 +146,7 @@
       } catch (_) { /* fall through */ }
     }
     feeKp = await S.generateKeypair();
-    localStorage.setItem(LS_FEE_SK, [...feeKp.secretKey].map((b) => b.toString(16).padStart(2, "0")).join(""));
+    storageSet(LS_FEE_SK, [...feeKp.secretKey].map((b) => b.toString(16).padStart(2, "0")).join(""));
     log("FEE", "Created a new temporary fee wallet in this browser.");
   }
 
@@ -158,14 +179,29 @@
     el.threadRange.disabled = mining;
   }
 
+  // Returns the fee wallet balance in lamports, or null if it could not be read.
+  // The fee wallet balance is always refreshed, even when no payout address is saved yet.
   async function refreshBalances() {
-    if (!feeKp || !payout) return;
+    if (!feeKp) return null;
+    let lamports = null;
     try {
       const feeInfo = await S.rpc(rpcUrl, "getBalance", [feeAddrStr(), { commitment: "confirmed" }]);
-      const lamports = feeInfo.value || 0;
+      lamports = Number(feeInfo.value || 0);
       el.feeSol.textContent = fmtSol(lamports) + " SOL";
       el.feeSol.dataset.lamports = String(lamports);
-
+    } catch (e) {
+      delete el.feeSol.dataset.lamports;
+      el.feeSol.textContent = "—";
+      log("ERROR", "Balance refresh failed: " + e.message);
+      updateStartEnabled();
+      return null;
+    }
+    if (!payout) {
+      el.payoutSumo.textContent = "—";
+      updateStartEnabled();
+      return lamports;
+    }
+    try {
       const ata = S.associatedTokenAddress(payout, settings.mint);
       let sumo = 0;
       try {
@@ -177,6 +213,7 @@
     } catch (e) {
       log("ERROR", "Balance refresh failed: " + e.message);
     }
+    return lamports;
   }
 
   async function loadChain() {
@@ -273,6 +310,7 @@
   }
 
   async function submitWin(guess) {
+    if (!(await requireDevnet("Submitting a win"))) throw new Error("Win not submitted: the RPC is not confirmed to be Solana devnet.");
     await loadChain();
     // Re-check locally
     const payoutBytes = S.b58decode(payout);
@@ -323,25 +361,48 @@
     ]);
     log("TX", "Submitted " + sig.slice(0, 8) + "…", EXPLORER_TX + sig + "?cluster=devnet");
 
-    for (let i = 0; i < 60; i++) {
-      await new Promise((r) => setTimeout(r, 1000));
-      const st = await S.rpc(rpcUrl, "getSignatureStatuses", [[sig]]);
-      const v = st.value && st.value[0];
-      if (v && (v.confirmationStatus === "confirmed" || v.confirmationStatus === "finalized")) {
-        if (v.err) throw new Error("On-chain error: " + JSON.stringify(v.err));
+    const outcome = await waitForConfirmation(sig);
+    if (outcome === "confirmed") {
         log("OK", "Block confirmed! Rewards go to your payout address.");
         setStatus("idle", "[IDLE]");
         await loadChain();
         await refreshBalances();
         updateStartEnabled();
         return;
-      }
     }
     throw new Error("Not confirmed in 60s: " + sig);
   }
 
+  // Poll a signature for up to 60s. Returns "confirmed", or throws on an on-chain error.
+  // Returns "timeout" if it never confirms.
+  async function waitForConfirmation(sig) {
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const st = await S.rpc(rpcUrl, "getSignatureStatuses", [[sig]]);
+      const v = st.value && st.value[0];
+      if (v && (v.confirmationStatus === "confirmed" || v.confirmationStatus === "finalized")) {
+        if (v.err) throw new Error("On-chain error: " + JSON.stringify(v.err));
+        return "confirmed";
+      }
+    }
+    return "timeout";
+  }
+
+  // Refuse to mine, sweep or save an RPC unless it really is Solana devnet.
+  async function requireDevnet(action) {
+    try {
+      await S.verifyDevnetRpc(rpcUrl);
+      return true;
+    } catch (e) {
+      log("ERROR", action + " blocked: " + e.message);
+      setStatus("error", "[ERROR]");
+      return false;
+    }
+  }
+
   async function sweepSol() {
     if (!feeKp || !payout) return;
+    if (!(await requireDevnet("Sweep"))) return;
     if (!confirm("Send leftover test SOL from the fee wallet to your payout address?\n\n" + payout)) return;
     const bal = await S.rpc(rpcUrl, "getBalance", [feeAddrStr(), { commitment: "confirmed" }]);
     const lamports = bal.value || 0;
@@ -363,19 +424,34 @@
       built.base64,
       { encoding: "base64", preflightCommitment: "confirmed" },
     ]);
-    log("SWEEP", "Sent " + fmtSol(amount) + " SOL → payout", EXPLORER_TX + sig + "?cluster=devnet");
+    const link = EXPLORER_TX + sig + "?cluster=devnet";
+    log("SWEEP", "Submitted, waiting for confirmation… (" + fmtSol(amount) + " SOL → payout)", link);
+    let outcome;
+    try {
+      outcome = await waitForConfirmation(sig);
+    } catch (e) {
+      log("ERROR", "Sweep failed on-chain: " + e.message, link);
+      await refreshBalances();
+      return;
+    }
+    if (outcome === "confirmed") log("SWEEP", "Confirmed " + fmtSol(amount) + " SOL → payout", link);
+    else log("WARN", "Sweep not confirmed after 60s. Check the explorer link before trying again.", link);
     await refreshBalances();
   }
 
-  function forgetFeeWallet() {
-    const lamports = Number(el.feeSol.dataset.lamports || 0);
-    if (lamports > 0) {
-      if (!confirm("Fee wallet still has " + fmtSol(lamports) + " SOL. Sweep it first?
-
-Press OK to forget anyway (those test SOL stay in this address).")) return;
+  async function forgetFeeWallet() {
+    let lamports = null;
+    const shown = el.feeSol.dataset.lamports;
+    if (shown !== undefined && shown !== "" && Number.isFinite(Number(shown))) lamports = Number(shown);
+    if (lamports === null) lamports = await refreshBalances(); // unknown: try fetching it first
+    if (lamports === null || lamports > 0) {
+      const what = lamports === null
+        ? "The fee wallet balance could not be checked, so it may still hold devnet SOL."
+        : "Fee wallet still has " + fmtSol(lamports) + " SOL. Sweep it first?";
+      if (!confirm(what + "\n\nPress OK to forget anyway. Any devnet SOL left in this address may be lost, because this page will no longer have its key.")) return;
     } else if (!confirm("Forget this temporary fee wallet?")) return;
     stopWorkers();
-    localStorage.removeItem(LS_FEE_SK);
+    storageRemove(LS_FEE_SK);
     loadFeeWallet().then(function () {
       el.feeAddr.textContent = feeAddrStr();
       refreshBalances();
@@ -401,7 +477,7 @@ Press OK to forget anyway (those test SOL stay in this address).")) return;
   el.btnPayoutConfirm.addEventListener("click", () => {
     if (!pendingPayout) return;
     payout = pendingPayout;
-    localStorage.setItem(LS_PAYOUT, payout);
+    storageSet(LS_PAYOUT, payout);
     pendingPayout = null;
     el.payoutInput.value = "";
     showPayoutUI();
@@ -415,7 +491,7 @@ Press OK to forget anyway (those test SOL stay in this address).")) return;
   });
   el.btnPayoutChange.addEventListener("click", () => {
     payout = "";
-    localStorage.removeItem(LS_PAYOUT);
+    storageRemove(LS_PAYOUT);
     showPayoutUI();
     updateStartEnabled();
   });
@@ -429,7 +505,7 @@ Press OK to forget anyway (those test SOL stay in this address).")) return;
     }
   });
   el.btnFaucet.addEventListener("click", () => {
-    window.open(FAUCET, "_blank", "noopener");
+    window.open(FAUCET, "_blank", "noopener,noreferrer");
   });
   el.btnRefresh.addEventListener("click", () => {
     refreshBalances().then(() => loadChain()).catch((e) => log("ERROR", e.message));
@@ -437,14 +513,29 @@ Press OK to forget anyway (those test SOL stay in this address).")) return;
   el.btnSweep.addEventListener("click", () => {
     sweepSol().catch((e) => { log("ERROR", e.message); alert(e.message); });
   });
-  el.btnForget.addEventListener("click", forgetFeeWallet);
+  el.btnForget.addEventListener("click", () => {
+    forgetFeeWallet().catch((e) => log("ERROR", e.message));
+  });
 
-  el.btnStart.addEventListener("click", () => {
+  let starting = false;
+  el.btnStart.addEventListener("click", async () => {
     if (document.hidden) {
       alert("This tab is in the background. Bring it to the front, then start mining.");
       return;
     }
-    startWorkers();
+    if (starting || mining) return;
+    starting = true;
+    el.btnStart.disabled = true;
+    try {
+      if (!(await requireDevnet("Mining"))) return;
+      if (!chain) await loadChain();
+      startWorkers();
+    } catch (e) {
+      log("ERROR", e.message);
+    } finally {
+      starting = false;
+      updateStartEnabled();
+    }
   });
   el.btnStop.addEventListener("click", () => {
     stopWorkers();
@@ -472,12 +563,22 @@ Press OK to forget anyway (those test SOL stay in this address).")) return;
     }
   });
 
-  el.btnRpcSave.addEventListener("click", () => {
+  el.btnRpcSave.addEventListener("click", async () => {
     const r = S.validateRpcUrl(el.rpcInput.value);
     if (!r.ok) { alert(r.error); return; }
+    el.btnRpcSave.disabled = true;
+    try {
+      await S.verifyDevnetRpc(r.url);
+    } catch (e) {
+      alert(e.message);
+      log("ERROR", "RPC not saved: " + e.message);
+      return;
+    } finally {
+      el.btnRpcSave.disabled = false;
+    }
     rpcUrl = r.url;
-    localStorage.setItem(LS_RPC, rpcUrl);
-    log("RPC", "Saved custom RPC.");
+    if (!storageSet(LS_RPC, rpcUrl)) log("WARN", "Browser storage is unavailable, so this RPC is only used until the page is reloaded.");
+    log("RPC", "Saved custom devnet RPC (genesis hash checked).");
     loadChain().then(refreshBalances).catch((e) => log("ERROR", e.message));
   });
 
@@ -518,11 +619,37 @@ Press OK to forget anyway (those test SOL stay in this address).")) return;
   setStatus("idle", "[IDLE]");
   loadFeeWallet().then(function () {
     el.feeAddr.textContent = feeAddrStr();
+    if (payout) {
+      // Check again now that the fee wallet is known (a saved payout must not be the fee wallet).
+      const again = S.validatePayoutAddress(payout, settings, feeAddrStr());
+      if (again.ok) payout = again.address;
+      else { payout = ""; restoredPayoutDropped = true; storageRemove(LS_PAYOUT); }
+    }
     showPayoutUI();
     log("BOOT", "Devnet browser miner ready. Network: " + settings.network + ".");
-    return loadChain();
+    if (storageBroken) log("WARN", "Browser storage is unavailable, so the fee wallet and payout address will not be remembered after a reload.");
+    if (restoredPayoutDropped) log("PAYOUT", "The saved payout address was not valid and has been cleared. Please enter it again.");
+    if (storedRpc && rpcUrl === DEFAULT_RPC && storedRpc !== DEFAULT_RPC) log("WARN", "The saved RPC URL was not valid and was ignored.");
+    if (rpcUrl !== DEFAULT_RPC) {
+      return S.verifyDevnetRpc(rpcUrl).then(function () {
+        log("RPC", "Saved custom RPC checked: Solana devnet.");
+      }, function (e) {
+        log("ERROR", "Saved custom RPC rejected: " + e.message + " Using the default devnet RPC instead.");
+        rpcUrl = DEFAULT_RPC;
+        storageRemove(LS_RPC);
+        el.rpcInput.value = rpcUrl;
+      });
+    }
+    return null;
   }).then(function () {
-    log("CHAIN", "Loaded block #" + chain.blocksMined + ", difficulty " + chain.difficultyBits.toFixed(1) + " bits.");
+    return loadChain().then(function () {
+      log("CHAIN", "Loaded block #" + chain.blocksMined + ", difficulty " + chain.difficultyBits.toFixed(1) + " bits.");
+    }, function (e) {
+      log("ERROR", e.message);
+      setStatus("error", "[ERROR]");
+    });
+  }).then(function () {
+    // Always read the fee wallet balance, even if chain state failed to load or no payout is saved.
     return refreshBalances();
   }).catch(function (e) {
     log("ERROR", e.message);
