@@ -65,7 +65,7 @@ class CDP {
 }
 
 // Installed before any page script. Mocks fetch for RPC calls and records dialogs.
-const MOCK = "(async () => {})();\n(() => {\n    const cfg = __CFG__;\n    window.__rpcCalls = [];\n    window.__logHistory = [];\n    new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) { if (n.nodeType === 1 && n.tagName === 'LI' && n.parentNode && n.parentNode.id === 'activity') window.__logHistory.push(n.textContent); } }).observe(document, { childList: true, subtree: true });\n    window.__dialogs = [];\n    window.__opened = [];\n    if (cfg.breakStorage) {\n      Object.defineProperty(window, \"localStorage\", { get() { throw new DOMException(\"blocked\", \"SecurityError\"); } });\n    } else if (!sessionStorage.getItem(\"__seeded\")) {\n      localStorage.clear();\n      for (const [k, v] of Object.entries(cfg.storage || {})) localStorage.setItem(k, v);\n      sessionStorage.setItem(\"__seeded\", \"1\");\n    }\n    window.confirm = (msg) => { window.__dialogs.push({ type: \"confirm\", msg: String(msg) }); return cfg.confirmAnswer !== false; };\n    window.alert = (msg) => { window.__dialogs.push({ type: \"alert\", msg: String(msg) }); };\n    window.open = (url, target, features) => { window.__opened.push({ url, target, features }); return null; };\n    const reply = (result) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: \"2.0\", id: 1, result }), { status: 200, headers: { \"Content-Type\": \"application/json\" } }));\n    window.fetch = (url, opts) => {\n      if (!opts || !opts.body) return Promise.reject(new Error(\"unexpected fetch \" + url));\n      const body = JSON.parse(opts.body);\n      window.__rpcCalls.push({ url: String(url), method: body.method, params: body.params });\n      if (body.method === \"simulateTransaction\" && cfg.simErr) return reply({ value: { err: cfg.simErr, logs: [] } });\n      switch (body.method) {\n        case \"getGenesisHash\": return reply(String(url).includes(\"mainnet\") ? cfg.mainnetHash : cfg.devnetHash);\n        case \"getBalance\": return cfg.balanceFails ? Promise.reject(new Error(\"offline\")) : reply({ value: cfg.feeLamports });\n        case \"getAccountInfo\": return reply({ value: cfg.configB64 ? { data: [cfg.configB64, \"base64\"], owner: \"x\", lamports: 1, executable: false } : null });\n        case \"getTokenAccountBalance\": return Promise.reject(new Error(\"no token account\"));\n        case \"getLatestBlockhash\": return reply({ value: { blockhash: \"11111111111111111111111111111111\", lastValidBlockHeight: 1 } });\n        case \"sendTransaction\": return reply(\"5\".repeat(64));\n        case \"getSignatureStatuses\": return reply({ value: [cfg.sweepStatus || null] });\n        default: return reply(null);\n      }\n    };\n})();\n";
+const MOCK = "(async () => {})();\n(() => {\n    const cfg = __CFG__;\n    window.__rpcCalls = [];\n    window.__logHistory = [];\n    new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) { if (n.nodeType === 1 && n.tagName === 'LI' && n.parentNode && n.parentNode.id === 'activity') window.__logHistory.push(n.textContent); } }).observe(document, { childList: true, subtree: true });\n    window.__dialogs = [];\n    window.__opened = [];\n    if (cfg.breakStorage) {\n      Object.defineProperty(window, \"localStorage\", { get() { throw new DOMException(\"blocked\", \"SecurityError\"); } });\n    } else if (!sessionStorage.getItem(\"__seeded\")) {\n      localStorage.clear();\n      for (const [k, v] of Object.entries(cfg.storage || {})) localStorage.setItem(k, v);\n      sessionStorage.setItem(\"__seeded\", \"1\");\n    }\n    window.confirm = (msg) => { window.__dialogs.push({ type: \"confirm\", msg: String(msg) }); return cfg.confirmAnswer !== false; };\n    window.alert = (msg) => { window.__dialogs.push({ type: \"alert\", msg: String(msg) }); };\n    window.open = (url, target, features) => { window.__opened.push({ url, target, features }); return null; };\n    const reply = (result) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: \"2.0\", id: 1, result }), { status: 200, headers: { \"Content-Type\": \"application/json\" } }));\n    window.fetch = (url, opts) => {\n      if (!opts || !opts.body) return Promise.reject(new Error(\"unexpected fetch \" + url));\n      const body = JSON.parse(opts.body);\n      window.__rpcCalls.push({ url: String(url), method: body.method, params: body.params });\n      if (body.method === \"simulateTransaction\" && cfg.simErr) return reply({ value: { err: cfg.simErr, logs: [] } });\n      switch (body.method) {\n        case \"getGenesisHash\": return reply(String(url).includes(\"mainnet\") ? cfg.mainnetHash : cfg.devnetHash);\n        case \"getBalance\": return cfg.balanceFails ? Promise.reject(new Error(\"offline\")) : reply({ value: cfg.feeLamports });\n        case \"getAccountInfo\": return reply({ value: cfg.configB64 ? { data: [cfg.configB64, \"base64\"], owner: \"x\", lamports: 1, executable: false } : null });\n        case \"getTokenAccountBalance\": return Promise.reject(new Error(\"no token account\"));\n        case \"getLatestBlockhash\": return reply({ value: { blockhash: \"11111111111111111111111111111111\", lastValidBlockHeight: 1 } });\n        case \"getBlockHeight\": return reply(1);\n        case \"isBlockhashValid\": return reply({ context: { slot: 1 }, value: true });\n        case \"sendTransaction\": return reply(\"5\".repeat(64));\n        case \"getSignatureStatuses\": return reply({ value: [cfg.sweepStatus || null] });\n        default: return reply(null);\n      }\n    };\n})();\n";
 // Mock Wallet Standard wallets, registered before any page script runs.
 // mode: "late" registers by dispatching wallet-standard:register-wallet after load (wallet loads after the app);
 //       otherwise the wallet listens for wallet-standard:app-ready (wallet loaded first).
@@ -589,6 +589,312 @@ async function main() {
       ok("with a saved payout and no connection, mode is the temporary wallet", /temporary browser wallet/.test(await p.ev("document.getElementById('mode-note').textContent")));
       await clickConnect(p, "Mock Phantom");
       ok("connecting switches to connected-wallet mode", /Mode: connected wallet/.test(await p.ev("document.getElementById('mode-note').textContent")));
+      await p.close();
+    }
+
+
+    // ---------------- regression checks for the second Connect wallet review ----------------
+    async function reviewPage(mode, extra) {
+      const walletMock = { pubkeys: PUBKEYS, sign: "hold", wallets: [phantom()] };
+      const p = await openPage(miningCfg(walletMock, Object.assign(mode === "temp" ? { storage: { "sumo.mine.payout": GOOD_PAYOUT } } : {}, extra || {})));
+      await p.ev("(async () => {})()");
+      await p.ev("(" + function () {
+        const ctl = window.__ctl = { hold: null, held: false, waiters: [], responses: {}, workers: [], checks: [], built: [] };
+        const W = window.Worker;
+        window.Worker = class extends W {
+          constructor(...args) { super(...args); ctl.workers.push(this); }
+          postMessage(m, ...rest) { (this.__sent = this.__sent || []).push(m.type); return super.postMessage(m, ...rest); }
+        };
+        const originalFetch = window.fetch;
+        window.fetch = async (url, opts) => {
+          const b = JSON.parse(opts.body);
+          if (ctl.hold === b.method) {
+            ctl.held = true;
+            await new Promise((r) => ctl.waiters.push(r));
+          }
+          if (Object.prototype.hasOwnProperty.call(ctl.responses, b.method)) {
+            window.__rpcCalls.push({ url: String(url), method: b.method, params: b.params });
+            return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: ctl.responses[b.method] }), { status: 200 });
+          }
+          return originalFetch(url, opts);
+        };
+        const api = window.SumoSolana;
+        const build = api.buildUnsignedMineToTx;
+        api.buildUnsignedMineToTx = function (...args) {
+          const result = build(...args);
+          ctl.built.push({ result, bytes: Array.from(result.bytes) });
+          return result;
+        };
+        const check = api.checkWalletSignedTx;
+        api.checkWalletSignedTx = function (...args) {
+          ctl.checks.push({ original: args[0], bytes: Array.from(args[0]) });
+          return check(...args);
+        };
+        ctl.inputs = [];
+        const w = window.__walletObj["Mock Phantom"];
+        const f = w.features["solana:signTransaction"];
+        const sign = f.signTransaction;
+        ctl.sign = sign;
+        f.signTransaction = function (...inputs) {
+          for (const inp of inputs) ctl.inputs.push(inp.transaction);
+          return ctl.sign(...inputs);
+        };
+        return true;
+      }.toString() + ")()");
+      if (mode === "wallet") await clickConnect(p, "Mock Phantom");
+      return p;
+    }
+    const click = (p, id) => p.ev("document.getElementById(" + JSON.stringify(id) + ").click()");
+    const sends = async (p) => (await calls(p)).filter((c) => c.method === "sendTransaction").length;
+    const approvals = (p) => p.ev("window.__wallet.signRequests.length");
+    const hasLog = (p, re) => waitFor(p, "window.__logHistory.some(t => " + re + ".test(t))", 10000);
+    const releaseHeld = (p) => p.ev("window.__ctl.hold = null; window.__ctl.held = false; window.__ctl.waiters.splice(0).forEach(r => r()); true");
+    const releaseApproval = (p) => p.ev("const r = (window.__wallet.held || []).shift(); if (r) r(); true");
+    const hold = (p, method) => p.ev("window.__ctl.hold = " + JSON.stringify(method) + "; window.__ctl.held = false; true");
+    const start = async (p) => {
+      await p.ev("document.getElementById('thread-range').value = '1'; document.getElementById('btn-start').click()");
+    };
+    const forceStart = (p) => p.ev("(() => { const b = document.getElementById('btn-start'); b.disabled = false; b.dispatchEvent(new MouseEvent('click')); b.disabled = true; for (const w of window.__ctl.workers) if (w.onmessage) w.onmessage({data:{type:'found',guess:'1'}}); return true; })()");
+    const changedConfig = (blocks) => {
+      const b = Buffer.from(configB64(blocks), "base64");
+      b[8 + 32 + 32 + 2] = 1;
+      return { value: { data: [b.toString("base64"), "base64"], owner: "x", lamports: 1, executable: false } };
+    };
+    async function stopAndClose(p) {
+      await click(p, "btn-stop");
+      await p.close();
+    }
+
+    {
+      // Wallet approval pending: stop and try to restart, including in the other mode.
+      const p = await reviewPage("wallet", { storage: { "sumo.mine.payout": GOOD_PAYOUT } });
+      await start(p);
+      ok("review: wallet approval opened", await waitFor(p, "window.__wallet.signRequests.length === 1"));
+      await click(p, "btn-stop");
+      ok("review: Start stays disabled while the stopped wallet approval is pending",
+        await p.ev("document.getElementById('btn-start').disabled && /previous win/i.test(document.getElementById('start-reason').textContent)"));
+      await p.ev("document.getElementById('btn-start').click()");
+      await forceStart(p);
+      await sleep(400);
+      ok("review: restart while approval is pending opens no second approval", (await approvals(p)) === 1);
+      await click(p, "btn-wallet-disconnect");
+      await sleep(200);
+      await forceStart(p);
+      await sleep(500);
+      ok("review: switching to temporary wallet while approval is pending starts nothing",
+        (await sends(p)) === 0 && (await p.ev("window.__ctl.workers.length")) === 1 && (await countLog(p, "/Winning guess #\\d+ found/")) === 1);
+      await clickConnect(p, "Mock Phantom");
+      await forceStart(p);
+      await sleep(300);
+      ok("review: reconnecting while approval is pending opens no second approval", (await approvals(p)) === 1);
+      await releaseApproval(p);
+      ok("review: earlier approval is discarded after Stop", await hasLog(p, "/Nothing was sent|Win not sent/"));
+      ok("review: Start becomes available when the earlier approval finishes",
+        await waitFor(p, "!document.getElementById('btn-start').disabled"));
+      ok("review: stopped approval sent nothing", (await sends(p)) === 0);
+      await start(p);
+      ok("review: a new run can ask for approval after the earlier one finishes", await waitFor(p, "window.__wallet.signRequests.length === 2"));
+      await stopAndClose(p);
+    }
+    {
+      // Temporary-wallet submission pending: stop, connect a wallet and try to restart.
+      const p = await reviewPage("temp");
+      await hold(p, "simulateTransaction");
+      await start(p);
+      ok("review: temporary-wallet submission held", await waitFor(p, "window.__ctl.held"));
+      ok("review: Start disabled during temporary-wallet submission", await p.ev("document.getElementById('btn-start').disabled"));
+      ok("review: Stop can cancel a pending temporary-wallet submission", await p.ev("!document.getElementById('btn-stop').disabled"));
+      await click(p, "btn-stop");
+      await forceStart(p);
+      await clickConnect(p, "Mock Phantom");
+      await forceStart(p);
+      await sleep(600);
+      ok("review: restart or mode switch during temporary submission sends nothing and opens no approval",
+        (await sends(p)) === 0 && (await approvals(p)) === 0 && (await p.ev("window.__ctl.workers.length")) === 1);
+      await releaseHeld(p);
+      ok("review: stopped temporary submission logs that it was not sent", await hasLog(p, "/Win not sent/"));
+      ok("review: Start available after temporary submission ends", await waitFor(p, "!document.getElementById('btn-start').disabled"));
+      ok("review: stopped temporary submission never sends", (await sends(p)) === 0 && (await approvals(p)) === 0);
+      await p.close();
+    }
+    {
+      // Switching mode without pressing Stop also cancels the unsent temporary-wallet win.
+      const p = await reviewPage("temp");
+      await hold(p, "simulateTransaction");
+      await start(p);
+      await waitFor(p, "window.__ctl.held");
+      await clickConnect(p, "Mock Phantom");
+      ok("review: connecting a wallet cancels the pending temporary-wallet session", await p.ev("document.getElementById('btn-stop').disabled"));
+      await releaseHeld(p);
+      await hasLog(p, "/Win not sent/");
+      ok("review: mode switch cancelled the temporary-wallet send", (await sends(p)) === 0);
+      await p.close();
+    }
+    {
+      // An already-sent win keeps the lock until confirmation finishes.
+      const p = await reviewPage("wallet");
+      await start(p);
+      await waitFor(p, "window.__wallet.signRequests.length === 1");
+      await hold(p, "getSignatureStatuses");
+      await releaseApproval(p);
+      ok("review: approved win reaches confirmation", await waitFor(p, "window.__ctl.held"));
+      await click(p, "btn-stop");
+      await forceStart(p);
+      await sleep(400);
+      ok("review: stop during confirmation does not allow a second submission",
+        (await sends(p)) === 1 && (await approvals(p)) === 1 && (await p.ev("window.__ctl.workers.length")) === 1);
+      await releaseHeld(p);
+      ok("review: lock released after confirmation", await waitFor(p, "!document.getElementById('btn-start').disabled"));
+      await p.close();
+    }
+
+    // Stop, disconnect or change account during the final devnet check, in both modes.
+    for (const scenario of [
+      { mode: "wallet", action: "stop" },
+      { mode: "wallet", action: "disconnect" },
+      { mode: "wallet", action: "account" },
+      { mode: "temp", action: "stop" },
+      { mode: "temp", action: "connect" },
+      { mode: "temp", action: "payout" },
+    ]) {
+      const p = await reviewPage(scenario.mode);
+      if (scenario.mode === "wallet") {
+        await start(p);
+        await waitFor(p, "window.__wallet.signRequests.length === 1");
+        await hold(p, "getGenesisHash");
+        await releaseApproval(p);
+      } else {
+        await hold(p, "simulateTransaction");
+        await start(p);
+        await waitFor(p, "window.__ctl.held");
+        await p.ev("window.__ctl.hold = 'getGenesisHash'; window.__ctl.held = false; window.__ctl.waiters.splice(0).forEach(r => r()); true");
+      }
+      const label = "review: " + scenario.mode + " " + scenario.action + " during final devnet check";
+      ok(label + ": check reached", await waitFor(p, "window.__ctl.held && window.__ctl.hold === 'getGenesisHash'"));
+      if (scenario.action === "stop") await click(p, "btn-stop");
+      if (scenario.action === "disconnect") await click(p, "btn-wallet-disconnect");
+      if (scenario.action === "account") await p.ev("window.__walletObj['Mock Phantom'].__emit({accounts:[window.__walletObj['Mock Phantom'].__account(2)]})");
+      if (scenario.action === "connect") await clickConnect(p, "Mock Phantom");
+      if (scenario.action === "payout") await click(p, "btn-payout-change");
+      await sleep(100);
+      await releaseHeld(p);
+      const logged = await hasLog(p, "/Win not sent/");
+      await sleep(200);
+      ok(label + ": sends nothing and logs why", logged && (await sends(p)) === 0);
+      ok(label + ": leaves mining stopped", await p.ev("document.getElementById('btn-stop').disabled"));
+      await p.close();
+    }
+
+    {
+      // The wallet receives a separate copy of the unsigned transaction.
+      const p = await reviewPage("wallet");
+      await p.ev(`(() => {
+        const c = window.__ctl;
+        const original = c.sign;
+        c.sign = async (...inputs) => {
+          const tx = inputs[0].transaction;
+          window.__copySameContent = tx instanceof Uint8Array && c.built[0].bytes.length === tx.length && c.built[0].bytes.every((b, i) => b === tx[i]);
+          const i = tx.length - 1;
+          const mutate = () => { tx[i] ^= 1; };
+          // Sign the changed copy, and leave the copy changed.
+          mutate();
+          inputs[0] = Object.assign({}, inputs[0], { transaction: tx });
+          const out = await original(...inputs);
+          return out;
+        };
+        return true;
+      })()`);
+      await start(p);
+      ok("review: copy test opened approval", await waitFor(p, "window.__wallet.signRequests.length === 1"));
+      ok("review: wallet gets an equal copy in a different buffer",
+        await p.ev("window.__copySameContent && window.__ctl.inputs[0] !== window.__ctl.built[0].result.bytes && window.__ctl.inputs[0].buffer !== window.__ctl.built[0].result.bytes.buffer"));
+      await releaseApproval(p);
+      ok("review: mutating the wallet's copy cannot change the checked transaction", await hasLog(p, "/wallet changed the transaction/"));
+      ok("review: verification used the untouched original",
+        await p.ev("(() => { const c = window.__ctl; return c.checks.length > 0 && c.checks[0].original === c.built[0].result.bytes && c.checks[0].bytes.length === c.built[0].bytes.length && c.checks[0].bytes.every((b,i) => b === c.built[0].bytes[i]); })()"));
+      await click(p, "btn-stop");
+      ok("review: transaction changed through the copy is not sent", (await sends(p)) === 0);
+      await p.close();
+    }
+
+    for (const kind of ["chains", "features"]) {
+      const p = await reviewPage("wallet", { storage: { "sumo.mine.payout": GOOD_PAYOUT } });
+      await start(p);
+      await waitFor(p, "window.__wallet.signRequests.length === 1");
+      await p.ev("(() => { const w = window.__walletObj['Mock Phantom']; w.__emit({chains:w.chains}); w.__emit({features:w.features}); return true; })()");
+      ok("review: harmless " + kind + " and features changes keep the wallet connected", await p.ev("!document.getElementById('wallet-connected').hidden && !document.getElementById('btn-stop').disabled"));
+      if (kind === "chains") {
+        await p.ev("(() => { const w = window.__walletObj['Mock Phantom']; w.chains = ['solana:mainnet']; w.__emit({chains:w.chains}); return true; })()");
+      } else {
+        await p.ev("(() => { const w = window.__walletObj['Mock Phantom']; const f = Object.assign({}, w.features); delete f['solana:signTransaction']; w.features = f; w.__emit({features:f}); return true; })()");
+      }
+      const reason = kind === "chains" ? "/no longer supports Solana devnet/" : "/no longer supports signing Solana transactions/";
+      ok("review: " + kind + "-only change disconnects the wallet", await p.ev("document.getElementById('wallet-connected').hidden && !document.getElementById('wallet-disconnected').hidden"));
+      ok("review: " + kind + "-only change stops mining", await p.ev("document.getElementById('btn-stop').disabled"));
+      ok("review: " + kind + "-only change explains why", await hasLog(p, reason) && await p.ev(reason + ".test(document.getElementById('wallet-error').textContent)"));
+      await releaseApproval(p);
+      ok("review: " + kind + "-only change discards pending approval", await waitFor(p, "!document.getElementById('start-reason').textContent.includes('previous win')"));
+      await sleep(300);
+      ok("review: " + kind + "-only change sends nothing", (await sends(p)) === 0);
+      await p.close();
+    }
+
+    for (const kind of ["height", "invalid blockhash", "challenge", "target", "mainnet", "lookup error"]) {
+      const p = await reviewPage("wallet");
+      await start(p);
+      ok("review: " + kind + ": approval opened", await waitFor(p, "window.__wallet.signRequests.length === 1"));
+      await p.ev("window.__rpcCalls.length = 0; true");
+      let method = "", value = null;
+      if (kind === "height") { method = "getBlockHeight"; value = 2; }
+      if (kind === "invalid blockhash") { method = "isBlockhashValid"; value = { context: { slot: 1 }, value: false }; }
+      if (kind === "challenge") { method = "getAccountInfo"; value = changedConfig(79); }
+      if (kind === "target") {
+        method = "getAccountInfo";
+        const b = Buffer.from(configB64(78), "base64");
+        b.writeBigUInt64LE(0n, 8 + 32 + 32 + 2 + 32);
+        value = { value: { data: [b.toString("base64"), "base64"], owner: "x", lamports: 1, executable: false } };
+      }
+      if (kind === "mainnet") { method = "getGenesisHash"; value = MAINNET; }
+      if (kind === "lookup error") { method = "getBlockHeight"; value = null; }
+      await p.ev("window.__ctl.responses[" + JSON.stringify(method) + "] = " + JSON.stringify(value) + "; true");
+      await releaseApproval(p);
+      if (kind === "mainnet") {
+        ok("review: mainnet after approval blocks sending", await hasLog(p, "/Submitting a win blocked/"));
+        await sleep(200);
+        ok("review: mainnet after approval sends nothing and stops", (await sends(p)) === 0 && await p.ev("document.getElementById('btn-stop').disabled"));
+      } else {
+        const pattern = (kind === "height" || kind === "invalid blockhash") ? "/transaction expired while waiting for approval/"
+          : kind === "lookup error" ? "/Could not read the current devnet block height/" : "/is stale: the block or difficulty changed/";
+        ok("review: " + kind + " after approval is logged", await hasLog(p, pattern));
+        ok("review: " + kind + " after approval sends nothing", (await sends(p)) === 0);
+        ok("review: " + kind + " after approval resumes mining",
+          await p.ev("!document.getElementById('btn-stop').disabled && (window.__ctl.workers.length > 1 || window.__ctl.workers[0].__sent.includes('resume'))"));
+        const rc = await calls(p);
+        if (kind !== "lookup error") {
+          ok("review: " + kind + " rechecked chain, block height and devnet after approval",
+            ["getAccountInfo", "getBlockHeight", "getGenesisHash"].every((m) => rc.some((c) => c.method === m)));
+        }
+      }
+      await stopAndClose(p);
+    }
+    {
+      // Later approval within the validity window still sends exactly once.
+      const p = await reviewPage("wallet");
+      await start(p);
+      await waitFor(p, "window.__wallet.signRequests.length === 1");
+      await p.ev("window.__rpcCalls.length = 0; true");
+      await hold(p, "getSignatureStatuses");
+      await releaseApproval(p);
+      ok("review: valid blockhash after approval is sent", await waitFor(p, "window.__ctl.held"));
+      const rc = await calls(p);
+      const sendAt = rc.findIndex((c) => c.method === "sendTransaction");
+      const before = rc.slice(0, sendAt).map((c) => c.method);
+      ok("review: valid approval checks freshness, then devnet, immediately before sending",
+        before.includes("getAccountInfo") && before.includes("getBlockHeight") && before.includes("isBlockhashValid")
+        && before[before.length - 1] === "getGenesisHash");
+      ok("review: valid approval sends one transaction", (await sends(p)) === 1);
+      await click(p, "btn-stop");
+      await releaseHeld(p);
       await p.close();
     }
 
