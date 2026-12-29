@@ -155,7 +155,7 @@ function fromHex(h) { return Uint8Array.from(Buffer.from(h, "hex")); }
   if (!/S\.verifyDevnetRpc\(rpcUrl\)/.test(mineJs.slice(mineJs.indexOf("// boot")))) throw new Error("stored rpc re-checked on boot");
   console.log("OK mining start, RPC save and stored RPC on load all verify the devnet genesis hash");
 
-  const refresh = mineJs.slice(mineJs.indexOf("async function refreshBalances()"), mineJs.indexOf("async function loadChain()"));
+  const refresh = mineJs.slice(mineJs.indexOf("async function refreshBalances()"), mineJs.indexOf("async function loadChain("));
   if (/if \(!feeKp \|\| !payout\) return/.test(refresh) || !/if \(!feeKp\) return null;/.test(refresh)) throw new Error("refresh skips without payout");
   if (refresh.indexOf('"getBalance"') > refresh.indexOf("if (!payout)")) throw new Error("fee balance after payout check");
   const forget = mineJs.slice(mineJs.indexOf("async function forgetFeeWallet()"), mineJs.indexOf("// ---- UI wiring ----"));

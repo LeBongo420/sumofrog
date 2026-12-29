@@ -649,7 +649,7 @@ async function main() {
     const approvals = (p) => p.ev("window.__wallet.signRequests.length");
     const hasLog = (p, re) => waitFor(p, "window.__logHistory.some(t => " + re + ".test(t))", 10000);
     const releaseHeld = (p) => p.ev("window.__ctl.hold = null; window.__ctl.held = false; window.__ctl.waiters.splice(0).forEach(r => r()); true");
-    const releaseApproval = (p) => p.ev("const r = (window.__wallet.held || []).shift(); if (r) r(); true");
+    const releaseApproval = (p) => p.ev("(() => { const r = (window.__wallet.held || []).shift(); if (r) r(); return true; })()");
     const hold = (p, method) => p.ev("window.__ctl.hold = " + JSON.stringify(method) + "; window.__ctl.held = false; true");
     const start = async (p) => {
       await p.ev("document.getElementById('thread-range').value = '1'; document.getElementById('btn-start').click()");
@@ -666,34 +666,30 @@ async function main() {
     }
 
     {
-      // Wallet approval pending: stop and try to restart, including in the other mode.
+      // An active approval stays single-flight. Stop abandons it; its late reply must not affect a new run.
       const p = await reviewPage("wallet", { storage: { "sumo.mine.payout": GOOD_PAYOUT } });
       await start(p);
       ok("review: wallet approval opened", await waitFor(p, "window.__wallet.signRequests.length === 1"));
-      await click(p, "btn-stop");
-      ok("review: Start stays disabled while the stopped wallet approval is pending",
-        await p.ev("document.getElementById('btn-start').disabled && /previous win/i.test(document.getElementById('start-reason').textContent)"));
-      await p.ev("document.getElementById('btn-start').click()");
       await forceStart(p);
+      await p.ev("document.getElementById('btn-start').disabled = true; true");
       await sleep(400);
-      ok("review: restart while approval is pending opens no second approval", (await approvals(p)) === 1);
+      ok("review: duplicate start or win during an active approval opens no second approval", (await approvals(p)) === 1);
+      await click(p, "btn-stop");
+      ok("review: Start is available after Stop cancels a pending wallet approval",
+        await p.ev("!document.getElementById('btn-start').disabled"));
       await click(p, "btn-wallet-disconnect");
       await sleep(200);
-      await forceStart(p);
-      await sleep(500);
-      ok("review: switching to temporary wallet while approval is pending starts nothing",
+      ok("review: disconnecting after cancellation starts nothing",
         (await sends(p)) === 0 && (await p.ev("window.__ctl.workers.length")) === 1 && (await countLog(p, "/Winning guess #\\d+ found/")) === 1);
       await clickConnect(p, "Mock Phantom");
-      await forceStart(p);
-      await sleep(300);
-      ok("review: reconnecting while approval is pending opens no second approval", (await approvals(p)) === 1);
+      await start(p);
+      ok("review: a new run can ask for approval before the earlier one finishes", await waitFor(p, "window.__wallet.signRequests.length === 2"));
       await releaseApproval(p);
       ok("review: earlier approval is discarded after Stop", await hasLog(p, "/Nothing was sent|Win not sent/"));
-      ok("review: Start becomes available when the earlier approval finishes",
-        await waitFor(p, "!document.getElementById('btn-start').disabled"));
+      await sleep(300);
+      ok("review: earlier approval finishing keeps the new run active",
+        await p.ev("document.getElementById('btn-start').disabled && !document.getElementById('btn-stop').disabled"));
       ok("review: stopped approval sent nothing", (await sends(p)) === 0);
-      await start(p);
-      ok("review: a new run can ask for approval after the earlier one finishes", await waitFor(p, "window.__wallet.signRequests.length === 2"));
       await stopAndClose(p);
     }
     {
@@ -705,17 +701,21 @@ async function main() {
       ok("review: Start disabled during temporary-wallet submission", await p.ev("document.getElementById('btn-start').disabled"));
       ok("review: Stop can cancel a pending temporary-wallet submission", await p.ev("!document.getElementById('btn-stop').disabled"));
       await click(p, "btn-stop");
-      await forceStart(p);
       await clickConnect(p, "Mock Phantom");
-      await forceStart(p);
-      await sleep(600);
-      ok("review: restart or mode switch during temporary submission sends nothing and opens no approval",
-        (await sends(p)) === 0 && (await approvals(p)) === 0 && (await p.ev("window.__ctl.workers.length")) === 1);
-      await releaseHeld(p);
+      await start(p);
+      await sleep(400);
+      ok("review: restart waits on the new run's own held request", (await p.ev("window.__ctl.waiters.length")) === 2);
+      await p.ev("window.__ctl.waiters.shift()(); true"); // finish only the cancelled request
+      await sleep(300);
+      ok("review: cancelled temporary submission sends nothing and opens no approval",
+        (await sends(p)) === 0 && (await approvals(p)) === 0 && (await p.ev("window.__ctl.workers.length")) === 2);
       ok("review: stopped temporary submission logs that it was not sent", await hasLog(p, "/Win not sent/"));
-      ok("review: Start available after temporary submission ends", await waitFor(p, "!document.getElementById('btn-start').disabled"));
+      ok("review: cancelled temporary submission does not release the new run",
+        await p.ev("document.getElementById('btn-start').disabled && !document.getElementById('btn-stop').disabled"));
       ok("review: stopped temporary submission never sends", (await sends(p)) === 0 && (await approvals(p)) === 0);
-      await p.close();
+      await releaseHeld(p);
+      ok("review: new run after cancelled temporary submission opens one approval", await waitFor(p, "window.__wallet.signRequests.length === 1"));
+      await stopAndClose(p);
     }
     {
       // Switching mode without pressing Stop also cancels the unsent temporary-wallet win.
@@ -896,6 +896,171 @@ async function main() {
       await click(p, "btn-stop");
       await releaseHeld(p);
       await p.close();
+    }
+
+    // ---------------- cancelling unsent wins and RPC time limits ----------------
+    const enabledStart = "!document.getElementById('btn-start').disabled";
+    const approvalHint = "(() => { const h = document.getElementById('approval-notice'); return !!h && !h.hidden && getComputedStyle(h).display !== 'none' && /Press Stop Mining to cancel/.test(h.textContent); })()";
+    const waitingApproval = "!document.getElementById('btn-stop').disabled && document.getElementById('status-badge').textContent.includes('WAITING FOR WALLET APPROVAL')";
+
+    {
+      const p = await reviewPage("wallet");
+      await start(p);
+      ok("cancel: wallet approval opened", await waitFor(p, "window.__wallet.signRequests.length === 1"));
+      ok("cancel: pending approval shows that Stop cancels it", await p.ev(approvalHint));
+      await click(p, "btn-stop");
+      ok("cancel: Stop after a never-answered wallet request enables Start", await waitFor(p, enabledStart, 1500));
+      ok("cancel: Stop hides the approval hint", await p.ev("(() => { const h = document.getElementById('approval-notice'); return !!h && h.hidden; })()"));
+      await start(p);
+      ok("cancel: new run after an abandoned request opens a new approval", await waitFor(p, "window.__wallet.signRequests.length === 2", 10000));
+      await p.ev("document.getElementById('btn-start').click(); for (const w of window.__ctl.workers) if (w.onmessage) w.onmessage({data:{type:'found',guess:'1'}}); true");
+      await releaseApproval(p); // late signed reply from the abandoned run
+      await sleep(600);
+      ok("cancel: late approval after Stop sends nothing", (await sends(p)) === 0);
+      ok("cancel: new run opens exactly one approval despite duplicate wins and a late reply", (await approvals(p)) === 2);
+      ok("cancel: late approval leaves the new approval pending", await p.ev(waitingApproval));
+      await hold(p, "getSignatureStatuses");
+      await releaseApproval(p);
+      ok("cancel: the new run can send its own approved transaction", await waitFor(p, "window.__ctl.held"));
+      ok("cancel: only the new run sends one transaction", (await sends(p)) === 1);
+      await releaseHeld(p);
+      await stopAndClose(p);
+    }
+    {
+      // Late rejection from an abandoned request is ignored too.
+      const p = await reviewPage("wallet");
+      await p.ev("(() => { const c = window.__ctl; const original = c.sign; let n = 0; c.sign = (...inputs) => { if (++n > 1) return original(...inputs); window.__wallet.signRequests.push({}); return new Promise((resolve, reject) => { window.__lateReject = () => { const e = new Error('User rejected the request.'); e.code = 4001; reject(e); }; }); }; return true; })()");
+      await start(p);
+      ok("cancel: rejectable approval opened", await waitFor(p, "!!window.__lateReject"));
+      await click(p, "btn-stop");
+      await start(p);
+      ok("cancel: new run starts while abandoned wallet request remains", await waitFor(p, "window.__wallet.signRequests.length === 2", 5000));
+      await p.ev("window.__lateReject(); true");
+      await sleep(400);
+      ok("cancel: late rejection does not resume workers or send",
+        (await sends(p)) === 0 && (await approvals(p)) === 2 && await p.ev("!window.__ctl.workers[window.__ctl.workers.length - 1].__sent.includes('resume') && !window.__logHistory.some(t => /You rejected the approval/.test(t))"));
+      await stopAndClose(p);
+    }
+    for (const kind of ["button", "wallet event", "wallet never disconnects"]) {
+      const p = await reviewPage("wallet", { storage: { "sumo.mine.payout": GOOD_PAYOUT } });
+      await start(p);
+      ok("cancel disconnect (" + kind + "): approval opened", await waitFor(p, "window.__wallet.signRequests.length === 1"));
+      if (kind === "wallet event") {
+        await p.ev("window.__walletObj['Mock Phantom'].__emit({accounts:[]}); true");
+      } else {
+        if (kind === "wallet never disconnects") {
+          await p.ev("window.__walletObj['Mock Phantom'].features['standard:disconnect'].disconnect = () => new Promise(() => {}); true");
+        }
+        await click(p, "btn-wallet-disconnect");
+      }
+      ok("cancel disconnect (" + kind + "): stops mining and enables Start",
+        await waitFor(p, "!document.getElementById('btn-start').disabled && document.getElementById('btn-stop').disabled && document.getElementById('wallet-connected').hidden", 1500));
+      await clickConnect(p, "Mock Phantom");
+      await start(p);
+      ok("cancel disconnect (" + kind + "): new run opens one approval", await waitFor(p, "window.__wallet.signRequests.length === 2", 10000));
+      await releaseApproval(p);
+      await sleep(500);
+      ok("cancel disconnect (" + kind + "): late approval sends nothing and leaves new run active",
+        (await sends(p)) === 0 && (await approvals(p)) === 2 && await p.ev(waitingApproval));
+      await stopAndClose(p);
+    }
+
+    // Shorten only the page's 15-second RPC timers during a submission, and record fetch signals.
+    async function installTimeoutControls(p) {
+      await p.ev("(" + function () {
+        const originalTimeout = window.setTimeout;
+        const originalClear = window.clearTimeout;
+        window.__fastRpc = false;
+        window.__signals = [];
+        const timers = new Map();
+        let latest = null;
+        window.setTimeout = function (fn, ms, ...args) {
+          if (ms !== 15000) return originalTimeout.call(window, fn, ms, ...args);
+          const t = { fn };
+          t.id = originalTimeout.call(window, fn, window.__fastRpc ? 300 : ms);
+          timers.set(t.id, t);
+          latest = t;
+          return t.id;
+        };
+        window.clearTimeout = function (id) {
+          const t = timers.get(id);
+          if (t) { originalClear.call(window, t.id); timers.delete(id); }
+          else originalClear.call(window, id);
+        };
+        window.__expireSoon = () => {
+          if (!latest || !timers.has(latest.id)) return;
+          originalClear.call(window, latest.id);
+          latest.id = originalTimeout.call(window, latest.fn, 300);
+        };
+        const f = window.fetch;
+        window.fetch = (url, opts) => {
+          const b = JSON.parse(opts.body);
+          if (b.method === "sendTransaction") window.__sendAttempts = (window.__sendAttempts || 0) + 1;
+          if (window.__ctl.hold === b.method) {
+            window.__signals.push(opts.signal || null);
+            if (window.__accelerate !== false) window.__expireSoon();
+          }
+          return f(url, opts);
+        };
+        return true;
+      }.toString() + ")()");
+    }
+
+    const timeoutCases = [
+      { mode: "wallet", method: "getLatestBlockhash", phase: "before" },
+      { mode: "wallet", method: "simulateTransaction", phase: "before" },
+      { mode: "wallet", method: "getBlockHeight", phase: "after" },
+      { mode: "wallet", method: "isBlockhashValid", phase: "after" },
+      { mode: "wallet", method: "getAccountInfo", phase: "after" },
+      { mode: "wallet", method: "getGenesisHash", phase: "after" },
+      { mode: "temp", method: "getLatestBlockhash", phase: "before" },
+      { mode: "temp", method: "simulateTransaction", phase: "before" },
+      { mode: "wallet", method: "sendTransaction", phase: "after", sent: 1 },
+      { mode: "temp", method: "sendTransaction", phase: "before", sent: 1 },
+      { mode: "wallet", method: "getSignatureStatuses", phase: "after", sent: 1 },
+    ];
+    for (const tc of timeoutCases) {
+      const p = await reviewPage(tc.mode);
+      const label = "timeout: " + tc.mode + " " + tc.method;
+      await installTimeoutControls(p);
+      if (tc.phase === "after") {
+        await start(p);
+        await waitFor(p, "window.__wallet.signRequests.length === 1");
+        await p.ev("window.__fastRpc = true; true");
+        await hold(p, tc.method);
+        await releaseApproval(p);
+      } else {
+        await hold(p, tc.method);
+        await start(p);
+      }
+      ok(label + ": request reached", await waitFor(p, "window.__ctl.held"));
+      ok(label + ": logs a plain timeout", await waitFor(p, "window.__logHistory.some(t => /Devnet took too long to respond/.test(t))", 3000));
+      ok(label + ": releases the lock and enables Start", await waitFor(p, enabledStart + " && document.getElementById('btn-stop').disabled", 3000));
+      ok(label + ": aborts the hung request", await p.ev("window.__signals.length === 1 && !!window.__signals[0] && window.__signals[0].aborted"));
+      const expected = tc.sent || 0;
+      ok(label + ": sends no extra transaction", (await p.ev("window.__sendAttempts || 0")) === expected);
+      if (expected) ok(label + ": warns that the transaction may have been sent", await hasLog(p, "/may have been sent/"));
+      else ok(label + ": says nothing was sent", await hasLog(p, "/Nothing was sent/"));
+      await releaseHeld(p);
+      await p.ev("window.__fastRpc = false; true");
+      await sleep(200);
+      ok(label + ": late RPC reply changes nothing", (await sends(p)) === expected && await p.ev(enabledStart));
+      await start(p);
+      ok(label + ": Start can begin a new run", await waitFor(p, "window.__ctl.workers.length >= 2", 5000));
+      await stopAndClose(p);
+    }
+
+    {
+      // The time limit also covers a response whose body never finishes arriving.
+      const p = await reviewPage("wallet");
+      await installTimeoutControls(p);
+      await start(p);
+      await waitFor(p, "window.__wallet.signRequests.length === 1");
+      await p.ev("(() => { const f = window.fetch; window.fetch = async (url, opts) => { const b = JSON.parse(opts.body); if (b.method === 'getBlockHeight') { window.__signals.push(opts.signal || null); window.__expireSoon(); return { ok: true, status: 200, json: () => new Promise(() => {}) }; } return f(url, opts); }; window.__fastRpc = true; return true; })()");
+      await releaseApproval(p);
+      ok("timeout: unfinished RPC response releases the lock", await waitFor(p, enabledStart + " && document.getElementById('btn-stop').disabled", 3000));
+      ok("timeout: unfinished RPC response sends nothing and aborts", (await sends(p)) === 0 && await p.ev("window.__signals.length === 1 && window.__signals[0].aborted"));
+      await stopAndClose(p);
     }
 
   } finally {

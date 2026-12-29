@@ -235,6 +235,7 @@ body = f"""
       <button type="button" class="btn primary go" id="btn-start">Start Mining</button>
       <button type="button" class="btn" id="btn-stop" disabled>Stop Mining</button>
     </div>
+    <div id="approval-notice" class="bg-notice" role="status" hidden>[WAITING FOR WALLET] Take your time to approve this block. Press Stop Mining to cancel this request. If you cancel, any later approval will be ignored. If the page does not respond, reload it.</div>
     <p class="reason" id="start-reason"></p>
     <div class="range-wrap">
       <label for="thread-range" style="font:600 13px/1 'JetBrains Mono',monospace;color:var(--mute);letter-spacing:.06em;text-transform:uppercase">Threads</label>

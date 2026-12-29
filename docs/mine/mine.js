@@ -45,6 +45,7 @@
     supply: $("supply"),
     statusBadge: $("status-badge"),
     bgNotice: $("bg-notice"),
+    approvalNotice: $("approval-notice"),
     activity: $("activity"),
     startReason: $("start-reason"),
     rpcInput: $("rpc-input"),
@@ -202,6 +203,7 @@
     el.startReason.textContent = reason;
     el.btnStart.disabled = !!reason || sessionActive || !!winLock;
     el.btnStop.disabled = !sessionActive;
+    el.approvalNotice.hidden = !(winLock && !winLock.abandoned && sessionActive && winLock.awaitingApproval);
     el.threadRange.disabled = sessionActive;
     showModeNote();
   }
@@ -243,8 +245,26 @@
     return lamports;
   }
 
-  async function loadChain() {
-    const info = await S.rpc(rpcUrl, "getAccountInfo", [settings.config, { encoding: "base64", commitment: "confirmed" }]);
+  // RPC calls belonging to one win can be cancelled together while that win is still unsent.
+  function winRpc(lock, url, method, params) {
+    if (!lock) return S.rpc(url, method, params);
+    return S.rpc(url, method, params, { signal: lock.controller.signal });
+  }
+  function isRpcTimeout(e) {
+    return !!e && e.code === "RPC_TIMEOUT";
+  }
+  function cancelledWinError() {
+    const e = new Error("Win cancelled.");
+    e.code = "RPC_CANCELLED";
+    return e;
+  }
+  function exitIfAbandoned(lock) {
+    if (lock && lock.abandoned) throw cancelledWinError();
+  }
+
+  async function loadChain(lock) {
+    const info = await winRpc(lock, lock ? lock.rpc : rpcUrl, "getAccountInfo", [settings.config, { encoding: "base64", commitment: "confirmed" }]);
+    exitIfAbandoned(lock);
     if (!info.value) throw new Error("Config account not found on this RPC.");
     const raw = S.b64decode(info.value.data[0]);
     chain = S.decodeConfig(raw);
@@ -269,6 +289,7 @@
   }
 
   function startWorkers(owner) {
+    if (owner && owner.abandoned) return;
     // Only the in-flight win itself may continue its own run (after confirming or discarding that win).
     if (winLock && owner !== winLock) return;
     stopWorkers();
@@ -345,7 +366,8 @@
       if (!sessionActive || winLock) return;
       const mode = activeMode();
       if (mode === "none") return;
-      const myLock = { id: ++winSerial, seq: runSeq, mode, conn: mode === "wallet" ? conn : null };
+      const myLock = { id: ++winSerial, seq: runSeq, mode, conn: mode === "wallet" ? conn : null,
+        controller: new AbortController(), sent: false, abandoned: false, awaitingApproval: false, askedWallet: false };
       if (myLock.conn) myLock.address = conn.address;
       else { myLock.payout = payout; myLock.feeKp = feeKp; }
       myLock.rpc = rpcUrl;
@@ -365,6 +387,7 @@
       setStatus("submit", "[SUBMITTING WIN]");
       if (mode === "wallet") {
         submitWinWithWallet(guess, myLock).catch((e) => {
+          if (myLock.abandoned) return;
           log("ERROR", "Submit failed: " + ((e && e.message) || e));
         }).finally(release);
         return;
@@ -374,6 +397,7 @@
       sessionActive = true;
       updateStartEnabled();
       submitWin(guess, myLock).catch((e) => {
+        if (myLock.abandoned) return;
         log("ERROR", "Submit failed: " + ((e && e.message) || e));
         if (runSeq === myLock.seq) setStatus("error", "[ERROR]");
         updateStartEnabled();
@@ -382,7 +406,7 @@
   }
 
   function winStillCurrent(lock) {
-    if (!lock || winLock !== lock) return false;
+    if (!lock || lock.abandoned || winLock !== lock) return false;
     if (lock.seq !== runSeq || !sessionActive || rpcUrl !== lock.rpc) return false;
     if (lock.mode === "wallet") {
       return !!conn && conn === lock.conn && conn.address === lock.address
@@ -393,6 +417,7 @@
   }
 
   function abortWin(lock) {
+    if (lock && lock.abandoned) return; // already reported and released when the user stopped or disconnected
     log("MINE", "Win not sent: mining stopped or the wallet, payout address or RPC changed.");
     if (lock && winLock === lock && lock.seq === runSeq) {
       if (lock.mode === "wallet" && sessionActive) stopSession("");
@@ -400,13 +425,14 @@
     }
   }
 
-  async function blockhashExpired(hashInfo, url) {
+  async function blockhashExpired(hashInfo, url, lock) {
     const last = hashInfo && hashInfo.lastValidBlockHeight;
     if (!Number.isSafeInteger(last)) return true;
-    const height = await S.rpc(url, "getBlockHeight", [{ commitment: "confirmed" }]);
+    const height = await winRpc(lock, url, "getBlockHeight", [{ commitment: "confirmed" }]);
+    exitIfAbandoned(lock);
     if (!Number.isSafeInteger(height)) throw new Error("Could not read the current devnet block height. Nothing was sent.");
     if (height > last) return true;
-    const valid = await S.rpc(url, "isBlockhashValid", [hashInfo.blockhash, { commitment: "confirmed" }]);
+    const valid = await winRpc(lock, url, "isBlockhashValid", [hashInfo.blockhash, { commitment: "confirmed" }]);
     if (!valid || typeof valid.value !== "boolean") throw new Error("Could not check the transaction's blockhash. Nothing was sent.");
     return !valid.value;
   }
@@ -421,12 +447,12 @@
     const stale = () => !winStillCurrent(lock);
     let sent = false;
     try {
-      if (!(await requireDevnet("Submitting a win"))) {
+      if (!(await requireDevnet("Submitting a win", lock))) {
         if (stale()) { abortWin(lock); return; }
         throw new Error("Win not submitted: the RPC is not confirmed to be Solana devnet.");
       }
       if (stale()) { abortWin(lock); return; }
-      await loadChain();
+      await loadChain(lock);
       if (stale()) { abortWin(lock); return; }
       const payoutAddr = lock.payout;
       const payoutBytes = S.b58decode(payoutAddr);
@@ -437,7 +463,8 @@
       if (api.workValue(digest) > chain.target) throw new Error("Guess no longer valid (stale challenge or target).");
 
       const ata = S.associatedTokenAddress(payoutAddr, settings.mint);
-      const bh = await S.rpc(lock.rpc, "getLatestBlockhash", [{ commitment: "confirmed" }]);
+      const bh = await winRpc(lock, lock.rpc, "getLatestBlockhash", [{ commitment: "confirmed" }]);
+      exitIfAbandoned(lock);
       const built = await S.buildMineToTx({
         programId: settings.program_id,
         feePayer: lock.feeKp.publicKey,
@@ -454,7 +481,7 @@
 
       // Prefer simulate first to catch errors without spending (still ok to send on success)
       try {
-        const sim = await S.rpc(lock.rpc, "simulateTransaction", [
+        const sim = await winRpc(lock, lock.rpc, "simulateTransaction", [
           built.base64,
           { encoding: "base64", commitment: "confirmed", sigVerify: true },
         ]);
@@ -463,14 +490,16 @@
         }
       } catch (e) {
         if (stale()) { abortWin(lock); return; }
+        if (isRpcTimeout(e)) throw e;
         // If simulate itself 429s, still attempt send
         if (!/Simulation failed/.test(e.message)) log("WARN", "simulate: " + e.message);
         else throw e;
       }
       if (stale()) { abortWin(lock); return; }
-      await loadChain();
-      const expired = await blockhashExpired(bh.value, lock.rpc);
-      if (!(await requireDevnet("Submitting a win"))) {
+      await loadChain(lock);
+      exitIfAbandoned(lock);
+      const expired = await blockhashExpired(bh.value, lock.rpc, lock);
+      if (!(await requireDevnet("Submitting a win", lock))) {
         if (stale()) { abortWin(lock); return; }
         throw new Error("Win not submitted: the RPC is not confirmed to be Solana devnet.");
       }
@@ -484,49 +513,66 @@
         return;
       }
       sent = true;
-      const sig = await S.rpc(lock.rpc, "sendTransaction", [
+      lock.sent = true;
+      const sig = await winRpc(lock, lock.rpc, "sendTransaction", [
         built.base64,
         { encoding: "base64", preflightCommitment: "confirmed" },
       ]);
       log("TX", "Submitted " + sig.slice(0, 8) + "…", EXPLORER_TX + sig + "?cluster=devnet");
 
-      const outcome = await waitForConfirmation(sig);
+      const outcome = await waitForConfirmation(sig, lock);
       if (outcome === "confirmed") {
+          lock.confirmed = true;
           log("OK", "Block confirmed! Rewards go to your payout address.");
           setStatus("idle", "[IDLE]");
-          await loadChain();
+          await loadChain(lock);
           await refreshBalances();
           updateStartEnabled();
           return;
       }
       throw new Error("Not confirmed in 60s: " + sig);
     } catch (e) {
+      if (lock.abandoned) return;
       if (!sent && stale()) { abortWin(lock); return; }
+      if (isRpcTimeout(e)) throw new Error(timeoutMessage(sent, lock.confirmed));
       throw e;
     }
   }
 
+  function timeoutMessage(sent, confirmed) {
+    if (confirmed) return "Block confirmed, but Devnet took too long to refresh the balances. Mining stopped; refresh balances or press Start to mine again.";
+    return sent
+      ? "Devnet took too long to respond. The transaction may have been sent, so mining stopped. Check your wallet or the explorer before starting again."
+      : "Devnet took too long to respond. Nothing was sent. Mining stopped; press Start to try again.";
+  }
+
   // Poll a signature for up to 60s. Returns "confirmed", or throws on an on-chain error.
   // Returns "timeout" if it never confirms.
-  async function waitForConfirmation(sig) {
+  async function waitForConfirmation(sig, lock) {
+    const began = Date.now();
     for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 1000));
-      const st = await S.rpc(rpcUrl, "getSignatureStatuses", [[sig]]);
+      const st = await winRpc(lock, lock ? lock.rpc : rpcUrl, "getSignatureStatuses", [[sig]]);
       const v = st.value && st.value[0];
       if (v && (v.confirmationStatus === "confirmed" || v.confirmationStatus === "finalized")) {
         if (v.err) throw new Error("On-chain error: " + JSON.stringify(v.err));
         return "confirmed";
       }
+      if (lock && Date.now() - began >= 60000) return "timeout";
     }
     return "timeout";
   }
 
   // Refuse to mine, sweep or save an RPC unless it really is Solana devnet.
-  async function requireDevnet(action) {
+  async function requireDevnet(action, lock) {
     try {
-      await S.verifyDevnetRpc(rpcUrl);
+      if (lock) await S.verifyDevnetRpc(rpcUrl, { signal: lock.controller.signal });
+      else await S.verifyDevnetRpc(rpcUrl);
+      exitIfAbandoned(lock);
       return true;
     } catch (e) {
+      if (lock && lock.abandoned) throw cancelledWinError();
+      if (lock && isRpcTimeout(e)) throw e;
       log("ERROR", action + " blocked: " + e.message);
       setStatus("error", "[ERROR]");
       return false;
@@ -801,8 +847,8 @@
     if (conn.off) { try { conn.off(); } catch (_) {} }
     conn = null;
     walletLamports = null;
-    if (sessionActive && !payout) stopSession("Wallet disconnected.");
-    else if (sessionActive) stopSession("Wallet disconnected.");
+    if (sessionActive) stopSession("Wallet disconnected.");
+    else if (winLock && winLock.mode === "wallet") abandonUnsentWin();
     if (reason) log("WALLET", reason);
     showWalletUI();
     updateStartEnabled();
@@ -812,10 +858,11 @@
     if (!conn) return;
     const w = conn.wallet;
     const d = w.features["standard:disconnect"];
+    // Disconnect this page immediately. The wallet itself may never answer a disconnect request.
+    clearConnection("Disconnected " + String(w.name || "wallet") + ".");
     if (d && typeof d.disconnect === "function") {
       try { await d.disconnect(); } catch (e) { log("WARN", "Wallet disconnect: " + ((e && e.message) || e)); }
     }
-    clearConnection("Disconnected " + String(w.name || "wallet") + ".");
   }
 
   function showWalletUI() {
@@ -878,11 +925,25 @@
     setStatus("mining", "[MINING]");
   }
 
+  // Only unsent wins can be abandoned. Once a send has begun, keep the lock until it finishes or times out.
+  function abandonUnsentWin() {
+    const lock = winLock;
+    if (!lock || lock.sent) return;
+    lock.abandoned = true;
+    lock.awaitingApproval = false;
+    winLock = null;
+    lock.controller.abort();
+    log("MINE", lock.askedWallet
+      ? "Win not sent: the pending wallet approval was cancelled. Any late approval will be ignored, and you can close the old request in your wallet."
+      : "Win not sent: the pending submission was cancelled.");
+  }
+
   function stopSession(reason) {
     runSeq++;
     stopWorkers();
     sessionActive = false;
     pausedForApproval = false;
+    abandonUnsentWin();
     setStatus("idle", "[IDLE]");
     if (reason) log("MINE", "Stopped. " + reason);
     updateStartEnabled();
@@ -908,7 +969,7 @@
     const challengeChanged = () => !!(runChallenge && chain && S.b58encode(chain.challenge) !== S.b58encode(runChallenge));
     const carryOnFresh = (why) => {
       // Stale: the challenge moved on, so restart the grind on the new challenge.
-      if (seq !== runSeq || !sessionActive) return;
+      if (lock.abandoned || seq !== runSeq || !sessionActive) return;
       if (why) log("MINE", why + " Carrying on mining.");
       if (challengeChanged()) startWorkers(lock);
       else resumeWorkers();
@@ -916,18 +977,19 @@
     pauseWorkers();
     setStatus("approve", "[PAUSED — WAITING FOR WALLET APPROVAL]");
     const carryOn = (why) => {
-      if (seq !== runSeq || !sessionActive) return;
+      if (lock.abandoned || seq !== runSeq || !sessionActive) return;
       if (why) log("MINE", why + " Carrying on mining.");
       resumeWorkers();
     };
     try {
-      if (!(await requireDevnet("Submitting a win"))) {
+      if (!(await requireDevnet("Submitting a win", lock))) {
         if (!winStillCurrent(lock)) { abortWin(lock); return; }
         stopSession("The RPC is not confirmed to be Solana devnet.");
         return;
       }
+      exitIfAbandoned(lock);
       const before = chain ? chain.challenge : null;
-      await loadChain();
+      await loadChain(lock);
       const payoutAddr = c.address;
       const payoutBytes = S.b58decode(payoutAddr);
       if (typeof powHash === "undefined") throw new Error("sha256 helpers missing");
@@ -938,7 +1000,8 @@
       }
       void before;
       const ata = S.associatedTokenAddress(payoutAddr, settings.mint);
-      const bh = await S.rpc(rpcUrl, "getLatestBlockhash", [{ commitment: "confirmed" }]);
+      const bh = await winRpc(lock, lock.rpc, "getLatestBlockhash", [{ commitment: "confirmed" }]);
+      exitIfAbandoned(lock);
       const minedChallenge = chain.challenge.slice();
       const unsigned = S.buildUnsignedMineToTx({
         programId: settings.program_id,
@@ -957,7 +1020,7 @@
       }
       // Dry run without signature checks, so a stale win doesn't bother the wallet.
       try {
-        const sim = await S.rpc(rpcUrl, "simulateTransaction", [
+        const sim = await winRpc(lock, lock.rpc, "simulateTransaction", [
           unsigned.base64, { encoding: "base64", commitment: "confirmed", sigVerify: false },
         ]);
         if (sim.value && sim.value.err) {
@@ -968,38 +1031,60 @@
           return;
         }
       } catch (e) {
-        if (/Simulation failed/.test(e.message)) throw e;
+        if (lock.abandoned) return;
+        if (isRpcTimeout(e) || /Simulation failed/.test(e.message)) throw e;
         log("WARN", "simulate: " + e.message);
       }
       if (!winStillCurrent(lock)) { abortWin(lock); return; }
-      log("WIN", "Approve guess #" + guess.toString() + " in " + String(c.wallet.name || "your wallet") + " to claim this block.");
+      log("WIN", "Approve guess #" + guess.toString() + " in " + String(c.wallet.name || "your wallet") + " to claim this block. Press Stop Mining to cancel.");
       let signed;
+      lock.awaitingApproval = true;
+      lock.askedWallet = true;
+      updateStartEnabled();
+      // This page cannot close a popup inside the wallet. If approval is cancelled, its late reply is ignored.
+      let cancelledApproval;
+      const approvalCancelled = new Promise((resolve) => {
+        cancelledApproval = () => resolve({ cancelled: true });
+        lock.controller.signal.addEventListener("abort", cancelledApproval, { once: true });
+      });
       try {
-        const out = await c.wallet.features["solana:signTransaction"].signTransaction({
+        const approval = c.wallet.features["solana:signTransaction"].signTransaction({
           account: c.account,
           transaction: unsigned.bytes.slice(), // the wallet gets a copy; the original stays untouched for verification
           chain: DEVNET_CHAIN,
         });
+        const out = await Promise.race([approval, approvalCancelled]);
+        if (lock.abandoned) {
+          // Promise.race attaches handlers to both promises, so a late rejection is also handled.
+          return;
+        }
         const first = Array.isArray(out) ? out[0] : out;
         signed = first && first.signedTransaction;
       } catch (e) {
+        if (lock.abandoned) return;
         if (isUserRejection(e)) { carryOnFresh("You rejected the approval for guess #" + guess.toString() + " in the wallet, so this block was not claimed."); return; }
         throw e;
+      } finally {
+        lock.controller.signal.removeEventListener("abort", cancelledApproval);
+        lock.awaitingApproval = false;
+        updateStartEnabled();
       }
       if (seq !== runSeq || !sessionActive) { log("MINE", "Approval came back after mining stopped. Nothing was sent."); return; }
       if (!signed) throw new Error("The wallet did not return a signed transaction.");
       if (signed instanceof ArrayBuffer) signed = new Uint8Array(signed);
       if (Array.isArray(signed)) signed = new Uint8Array(signed);
       const checked = await S.checkWalletSignedTx(unsigned.bytes, signed, c.address);
+      exitIfAbandoned(lock);
       if (!checked.ok) throw new Error(checked.error);
       if (!conn || conn.address !== c.address) { log("MINE", "The connected account changed while approving. Nothing was sent."); return; }
       if (!winStillCurrent(lock)) { abortWin(lock); return; }
       // The approval may have taken a long time: reload the chain and check the blockhash before sending.
-      await loadChain();
+      await loadChain(lock);
       if (!winStillCurrent(lock)) { abortWin(lock); return; }
-      const expired = await blockhashExpired(bh.value, lock.rpc);
+      const expired = await blockhashExpired(bh.value, lock.rpc, lock);
       if (!winStillCurrent(lock)) { abortWin(lock); return; }
-      if (!(await requireDevnet("Submitting a win"))) {
+      if (!(await requireDevnet("Submitting a win", lock))) {
+        if (lock.abandoned) return;
         if (seq !== runSeq || !sessionActive) { abortWin(lock); setStatus("idle", "[IDLE]"); return; }
         stopSession("The RPC is not confirmed to be Solana devnet.");
         setStatus("error", "[ERROR]");
@@ -1021,9 +1106,10 @@
       let sig;
       try {
         sent = true;
-        sig = await S.rpc(lock.rpc, "sendTransaction", [checked.base64, { encoding: "base64", preflightCommitment: "confirmed" }]);
+        lock.sent = true;
+        sig = await winRpc(lock, lock.rpc, "sendTransaction", [checked.base64, { encoding: "base64", preflightCommitment: "confirmed" }]);
       } catch (e) {
-        if (looksStale(e.message)) {
+        if (!isRpcTimeout(e) && looksStale(e.message)) {
           carryOnFresh("Guess #" + guess.toString() + " was not accepted (" + e.message + "); it may be stale because someone else mined first.");
           return;
         }
@@ -1032,21 +1118,31 @@
       log("TX", "Submitted " + sig.slice(0, 8) + "…", EXPLORER_TX + sig + "?cluster=devnet");
       let outcome;
       try {
-        outcome = await waitForConfirmation(sig);
+        outcome = await waitForConfirmation(sig, lock);
       } catch (e) {
-        if (looksStale(e.message)) {
+        if (!isRpcTimeout(e) && looksStale(e.message)) {
           carryOnFresh("Guess #" + guess.toString() + " failed on-chain (" + e.message + "); it may be stale because someone else mined first.");
           return;
         }
         throw e;
       }
       if (outcome !== "confirmed") throw new Error("Not confirmed in 60s: " + sig);
+      lock.confirmed = true;
       log("OK", "Block confirmed! Rewards go to your connected wallet.");
-      await loadChain();
+      await loadChain(lock);
       await refreshConnectedBalances();
       if (seq === runSeq && sessionActive) startWorkers(lock);
     } catch (e) {
+      if (lock.abandoned) return;
       if (!sent && (seq !== runSeq || !sessionActive || winLock !== lock)) { abortWin(lock); return; }
+      if (isRpcTimeout(e)) {
+        log("ERROR", timeoutMessage(sent, lock.confirmed));
+        if (seq === runSeq && sessionActive) {
+          stopSession("");
+          setStatus("error", "[ERROR — DEVNET TIMED OUT]");
+        }
+        return;
+      }
       log("ERROR", "Submit failed: " + e.message);
       if (seq === runSeq && sessionActive) {
         setStatus("error", "[ERROR]");

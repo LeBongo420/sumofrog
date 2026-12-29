@@ -510,14 +510,16 @@
   }
 
   // Ask the RPC for its genesis hash and refuse anything that is not Solana devnet.
-  async function verifyDevnetRpc(rpcUrl) {
+  async function verifyDevnetRpc(rpcUrl, options) {
     const v = validateRpcUrl(rpcUrl);
     if (!v.ok) throw new Error(v.error);
     let hash;
     try {
-      hash = await rpc(v.url, "getGenesisHash", []);
+      hash = options ? await rpc(v.url, "getGenesisHash", [], options) : await rpc(v.url, "getGenesisHash", []);
     } catch (e) {
-      throw new Error("Could not check whether this RPC is Solana devnet (" + e.message + "). Nothing was sent.");
+      const err = new Error("Could not check whether this RPC is Solana devnet (" + e.message + "). Nothing was sent.");
+      if (e && e.code) err.code = e.code;
+      throw err;
     }
     if (hash !== DEVNET_GENESIS_HASH) {
       throw new Error("This RPC is not Solana devnet (its genesis hash does not match devnet). Refusing to use it, so nothing can touch mainnet or another network.");
@@ -525,8 +527,44 @@
     return { ok: true, url: v.url, genesisHash: hash };
   }
 
-  async function rpc(url, method, params) {
+  // Every RPC call, including reading its response, has a time limit. Wallet approvals do not.
+  const RPC_TIMEOUT_MS = 15000;
+  async function rpc(url, method, params, options) {
+    const controller = new AbortController();
+    const outer = options && options.signal;
+    let timer = null;
+    let onAbort = null;
+    try {
+      const cancelled = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const e = new Error("Devnet did not respond within 15 seconds.");
+          e.code = "RPC_TIMEOUT";
+          reject(e);
+          controller.abort();
+        }, RPC_TIMEOUT_MS);
+        onAbort = () => {
+          const e = new Error("Request cancelled.");
+          e.code = "RPC_CANCELLED";
+          reject(e);
+          controller.abort();
+        };
+        if (outer) {
+          if (outer.aborted) onAbort();
+          else outer.addEventListener("abort", onAbort, { once: true });
+        }
+      });
+      cancelled.catch(() => {});
+      if (outer && outer.aborted) return await cancelled;
+      return await Promise.race([rpcRequest(url, method, params, controller.signal), cancelled]);
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+      if (outer && onAbort) outer.removeEventListener("abort", onAbort);
+    }
+  }
+
+  async function rpcRequest(url, method, params, signal) {
     const r = await fetch(url, {
+      signal,
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
