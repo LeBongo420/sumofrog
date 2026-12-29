@@ -9,11 +9,27 @@ let target = 0n;
 let startGuess = 0n;
 let stride = 1n;
 let workerId = 0;
+let guess = 0n; // next guess number this worker will try (kept across pause/resume)
+let paused = false;
 
 self.onmessage = function (ev) {
   const msg = ev.data || {};
   if (msg.type === "stop") {
     running = false;
+    paused = false;
+    return;
+  }
+  if (msg.type === "pause") {
+    // Stop hashing but remember where we were, so mining can carry on after a wallet approval.
+    if (running) { running = false; paused = true; }
+    return;
+  }
+  if (msg.type === "resume") {
+    if (paused && prefixState) {
+      paused = false;
+      running = true;
+      grind();
+    }
     return;
   }
   if (msg.type === "start") {
@@ -28,13 +44,14 @@ self.onmessage = function (ev) {
     const numWorkers = msg.numWorkers | 0;
     stride = BigInt(numWorkers);
     startGuess = BigInt(msg.startGuess) + BigInt(workerId);
+    guess = startGuess;
+    paused = false;
     running = true;
     grind();
   }
 };
 
 function grind() {
-  let guess = startGuess;
   let hashed = 0;
   let lastReport = Date.now();
   const REPORT_MS = 250;
@@ -48,7 +65,9 @@ function grind() {
       hashed++;
       if (workValue(h) <= target) {
         running = false;
+        paused = true; // can be resumed if this win is rejected or stale
         self.postMessage({ type: "found", guess: guess.toString(), hashed, workerId });
+        guess += stride;
         return;
       }
       guess += stride;

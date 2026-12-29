@@ -191,6 +191,22 @@ section.doc { padding:48px 0 72px; border-top:1px solid #1b2133; }
 details.adv { margin-top: 18px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; background: var(--bg2); }
 details.adv summary { cursor: pointer; font-weight: 650; color: #fff; }
 .reason { color: var(--mute); font-size: 14px; margin: 8px 0 0; min-height: 1.2em; }
+.wallet-list { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 12px; }
+.wallet-list .btn { font-size: 17px; padding: 14px 22px; }
+.wallet-note { margin: 12px 0 0; padding: 12px 14px; border: 2px solid #fff; border-radius: 10px; background: #0d1220;
+  color: #fff; font-weight: 600; }
+.wallet-help { margin: 12px 0 0; padding: 12px 16px; border: 2px dashed #e6c35c; border-radius: 10px; background: #241c08; color: #fff; }
+.wallet-help strong { display: block; margin-bottom: 6px; }
+.wallet-help ol { margin: 0; padding-left: 22px; }
+.wallet-help li { margin: 4px 0; }
+.wallet-state { display: inline-block; font: 700 14px/1 "JetBrains Mono", monospace; letter-spacing: .06em;
+  padding: 8px 12px; border-radius: 999px; border: 2px solid var(--line); background: var(--bg2); color: #fff; margin: 0 0 10px; }
+.wallet-state[data-state="connected"] { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); }
+.wallet-connected { border: 2px solid var(--teal); background: #0a1c19; border-radius: 12px; padding: 16px; }
+.mode-note { font: 600 14px/1.45 "JetBrains Mono", monospace; color: #fff; margin: 8px 0 0; }
+details.adv.temp-wallet { margin: 0 0 18px; padding: 16px 18px; }
+details.adv.temp-wallet > summary { font-size: 17px; }
+details.adv.temp-wallet .panel { margin-top: 16px; }
 .range-wrap { display: flex; align-items: center; gap: 14px; margin: 12px 0 4px; }
 .range-wrap input[type=range] { flex: 1; }
 /* Hero: the shared site CSS lays .hero > .inner out as a 2-column grid (text | art).
@@ -225,15 +241,62 @@ details.adv summary { cursor: pointer; font-weight: 650; color: #fff; }
   <div class="inner mine-hero-inner">
     <p class="eyebrow">Hidden devnet test page</p>
     <h1 style="font-size:clamp(32px,4.5vw,48px)">Sumo Frog — Devnet Browser Miner</h1>
-    <p class="lede">Mine test $SUMO in this tab. No download, no Python. Rewards go to the payout address you confirm below.
-      The temporary fee wallet only pays tiny devnet fees.</p>
+    <p class="lede">Mine test $SUMO in this tab. No download, no Python. Connect your own wallet: it pays the tiny
+      devnet fees and receives the mined $SUMO.</p>
     <div class="mine-banner" role="note">DEVNET ONLY · TEST COINS · NO MONETARY VALUE</div>
   </div>
 </section>
 
 <div class="inner" style="padding-bottom:48px">
+  <div class="panel" id="step-wallet">
+    <h2>Step 1 — Connect your wallet</h2>
+    <p class="help">Connect a Solana wallet such as Phantom, Solflare or Backpack. Your connected wallet pays the tiny
+      <strong>devnet</strong> transaction fees and, by default, receives the mined test $SUMO. This page never sees your
+      seed phrase or private key.</p>
+    <div id="wallet-disconnected">
+      <div class="wallet-list" id="wallet-list"></div>
+      <div class="row">
+        <button type="button" class="btn" id="btn-wallet-detect">Look for wallets again</button>
+      </div>
+      <div class="wallet-help" id="wallet-help" hidden>
+        <strong>No wallet found in this browser.</strong>
+        <ol>
+          <li>Install Phantom or Solflare (browser extension on a computer, or the app on a phone).</li>
+          <li>In the wallet's settings, switch the wallet to devnet or testnet mode.</li>
+          <li>On a phone, open this page inside the wallet app's own browser.</li>
+          <li>Then press "Look for wallets again".</li>
+        </ol>
+        <p style="margin:8px 0 0">No wallet you can connect? Open "Advanced: use a temporary browser wallet instead" below.</p>
+      </div>
+    </div>
+    <div id="wallet-connected" class="wallet-connected" hidden>
+      <span class="wallet-state" id="wallet-state" data-state="connected">[CONNECTED]</span>
+      <p class="help" style="margin-bottom:6px">Connected wallet: <strong id="wallet-name"></strong></p>
+      <code id="wallet-addr" class="addr"></code>
+      <p class="help" style="margin:10px 0 6px">Rewards go to</p>
+      <code id="wallet-reward" class="addr"></code>
+      <div class="tele" style="margin-top:14px">
+        <div class="card"><div class="k">Connected wallet SOL (devnet)</div><div class="v" id="wallet-sol">—</div></div>
+        <div class="card"><div class="k">Reward wallet SUMO</div><div class="v" id="wallet-sumo">—</div></div>
+      </div>
+      <div class="row">
+        <button type="button" class="btn" id="btn-wallet-faucet">Open Devnet Faucet</button>
+        <button type="button" class="btn" id="btn-wallet-refresh">Refresh balances</button>
+        <button type="button" class="btn" id="btn-wallet-disconnect">Disconnect wallet</button>
+      </div>
+      <p class="reason" id="wallet-low" hidden>Not enough devnet SOL in the connected wallet to pay fees. Use the faucet, then Refresh balances.</p>
+    </div>
+    <div id="wallet-error" class="err" style="display:none"></div>
+    <p class="wallet-note" role="note">Heads up: your wallet will ask you to approve each block you win.
+      Mining pauses while it waits for your approval.</p>
+  </div>
+
+  <details class="adv temp-wallet" id="temp-wallet">
+    <summary>Advanced: use a temporary browser wallet instead</summary>
+    <p class="help" style="margin-top:12px">Only needed if you can't connect a wallet. While a wallet is connected above,
+      mining uses the connected wallet and this section is ignored.</p>
   <div class="panel" id="step-payout">
-    <h2>Step 1 — Payout address</h2>
+    <h2>Temporary wallet, part A — Payout address</h2>
     <p class="help">Paste your wallet's <strong>PUBLIC</strong> address. Never paste a seed phrase, private key, or key file.
       Mined $SUMO goes here.</p>
     <div class="field">
@@ -262,7 +325,7 @@ details.adv summary { cursor: pointer; font-weight: 650; color: #fff; }
   </div>
 
   <div class="panel" id="step-fee">
-    <h2>Step 2 — Temporary fee wallet</h2>
+    <h2>Temporary wallet, part B — Fee wallet</h2>
     <p class="help">This temporary browser wallet only pays tiny <strong>devnet</strong> transaction fees.
       Your $SUMO rewards go straight to your payout address above. Never send real money here.</p>
     <div class="field">
@@ -279,12 +342,16 @@ details.adv summary { cursor: pointer; font-weight: 650; color: #fff; }
     <div class="tele" style="margin-top:16px">
       <div class="card"><div class="k">Fee wallet SOL</div><div class="v" id="fee-sol">—</div></div>
       <div class="card"><div class="k">Payout wallet SUMO</div><div class="v" id="payout-sumo">—</div></div>
-      <div class="card"><div class="k">Status</div><div class="v" style="font-size:14px"><span id="status-badge" data-state="idle">[IDLE]</span></div></div>
+      
     </div>
   </div>
 
+  </details>
+
   <div class="panel" id="step-mine">
-    <h2>Step 3 — Live mining console</h2>
+    <h2>Step 2 — Live mining console</h2>
+    <p class="mode-note" id="mode-note">Mode: no wallet connected yet.</p>
+    <div class="row" style="margin:4px 0 8px"><div class="card"><div class="k">Status</div><div class="v" style="font-size:14px"><span id="status-badge" data-state="idle">[IDLE]</span></div></div></div>
     <div id="bg-notice" class="bg-notice" hidden>This tab is in the background. Browsers throttle background tabs — hash rate will drop or pause. Bring this tab to the front to mine at full speed.</div>
     <div class="row" style="margin:8px 0 4px">
       <button type="button" class="btn primary go" id="btn-start">Start Mining</button>

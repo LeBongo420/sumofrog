@@ -164,6 +164,51 @@ function fromHex(h) { return Uint8Array.from(Buffer.from(h, "hex")); }
   }
   console.log("OK fee balance refreshes without a payout and Forget warns when balance > 0 or unknown");
 
+  // Connected-wallet flow: the unsigned mine_to transaction, once signed by the test key, must match solders byte for byte.
+  {
+    const { spawnSync } = require("child_process");
+    const py = spawnSync("python3", [path.join(ROOT, "tests", "browser_miner_unsigned_solders.py"), "/tmp/sumo_tx2.json"], { encoding: "utf8" });
+    if (py.status !== 0) throw new Error("solders helper failed: " + (py.stderr || py.stdout));
+    const ref = JSON.parse(py.stdout);
+    const vec = ref.vector;
+    const fee = await S.keypairFromSecret(Buffer.from(vec.seed_hex, "hex"));
+    const cases = [
+      ["separate payout", ref.separate_payout, vec.payout, vec.ata],
+      ["connected wallet pays and receives", ref.wallet_pays_and_receives, ref.wallet_pays_and_receives.payout, ref.wallet_pays_and_receives.ata],
+    ];
+    for (const [label, want, payout, ata] of cases) {
+      const u = S.buildUnsignedMineToTx({
+        programId: vec.program, feePayer: want.fee_payer, payout, config: vec.config, mint: vec.mint, payoutAta: ata,
+        challenge: Buffer.from(vec.challenge, "hex"), guess: vec.guess, recentBlockhash: vec.blockhash,
+      });
+      if (hex(u.bytes) !== want.unsigned_hex) throw new Error(label + ": unsigned bytes differ from solders");
+      if (hex(u.message) !== want.message_hex) throw new Error(label + ": message differs from solders");
+      const parts = S.splitTransaction(u.bytes);
+      if (parts.signatures.length !== want.num_required_signatures || !parts.signatures[0].every((b) => b === 0)) {
+        throw new Error(label + ": unsigned slot not empty");
+      }
+      if (want.fee_payer_slot !== 0) throw new Error(label + ": solders fee payer not in slot 0");
+      // Sign the message with the test key, as the connected wallet would, and put it in slot 0.
+      const sig = await S.sign(u.message, fee.secretKey);
+      const signed = new Uint8Array(u.bytes);
+      signed.set(sig, 1);
+      if (hex(signed) !== want.signed_hex) throw new Error(label + ": signed bytes differ from solders");
+      if (hex(sig) !== want.signature_hex) throw new Error(label + ": signature differs from solders");
+      const checked = await S.checkWalletSignedTx(u.bytes, signed, want.fee_payer);
+      if (!checked.ok || hex(checked.bytes) !== want.signed_hex) throw new Error(label + ": checkWalletSignedTx refused a good signature: " + checked.error);
+      const changed = new Uint8Array(signed); changed[changed.length - 1] ^= 1;
+      if ((await S.checkWalletSignedTx(u.bytes, changed, want.fee_payer)).ok) throw new Error(label + ": changed message accepted");
+      if ((await S.checkWalletSignedTx(u.bytes, u.bytes, want.fee_payer)).ok) throw new Error(label + ": unsigned reply accepted");
+      const badSig = new Uint8Array(signed); badSig[10] ^= 1;
+      if ((await S.checkWalletSignedTx(u.bytes, badSig, want.fee_payer)).ok) throw new Error(label + ": bad signature accepted");
+      const other = vec.payout === want.fee_payer ? vec.ata : vec.payout;
+      if ((await S.checkWalletSignedTx(u.bytes, signed, other)).ok) throw new Error(label + ": wrong fee payer accepted");
+      console.log("OK unsigned mine_to (" + label + ") matches solders unsigned bytes; signed by test key matches solders signed bytes and slot 0");
+    }
+    if (ref.separate_payout.signed_hex !== vec.tx_hex) throw new Error("solders signed tx differs from stored vector");
+    console.log("OK solders signed reference equals the stored vector tx");
+  }
+
   if (!/class="hero mine-hero"/.test(html) || !/\.mine-hero > \.inner\.mine-hero-inner \{ display: flex; flex-direction: column;/.test(html)) {
     throw new Error("hero single column");
   }

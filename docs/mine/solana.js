@@ -368,6 +368,84 @@
     return { bytes: signed, base64: b64encode(signed), message };
   }
 
+  // ---- unsigned transactions for a connected wallet (Wallet Standard) ----
+  // Builds the same mine_to message as buildMineToTx, but leaves the signature slots empty (all zeros).
+  // The connected wallet fills in its own signature; this page never sees its key.
+  function buildUnsignedMineToTx(opts) {
+    const { programId, feePayer, payout, config, mint, payoutAta, challenge, guess, recentBlockhash } = opts;
+    const ix = buildMineToIx(programId, feePayer, payout, config, mint, payoutAta, challenge, guess);
+    const built = buildMessage(feePayer, ix.keys, [ix], recentBlockhash);
+    const n = built.numRequiredSignatures;
+    const empty = new Uint8Array(64 * n); // zero-filled signature slots
+    const bytes = concatBytes([compactU16(n), empty, built.message]);
+    return { bytes, base64: b64encode(bytes), message: built.message, numRequiredSignatures: n, accountKeys: built.accountKeys };
+  }
+
+  function readCompactU16(bytes, offset) {
+    let value = 0;
+    let shift = 0;
+    let o = offset;
+    for (let i = 0; i < 3; i++) {
+      if (o >= bytes.length) throw new Error("transaction is cut short");
+      const b = bytes[o++];
+      value |= (b & 0x7f) << shift;
+      if ((b & 0x80) === 0) return { value, next: o };
+      shift += 7;
+    }
+    throw new Error("bad compact-u16");
+  }
+
+  // Splits serialized legacy transaction bytes into signature slots and the message.
+  function splitTransaction(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const c = readCompactU16(b, 0);
+    const end = c.next + 64 * c.value;
+    if (c.value < 1 || end > b.length) throw new Error("transaction is cut short");
+    const signatures = [];
+    for (let i = 0; i < c.value; i++) signatures.push(b.slice(c.next + 64 * i, c.next + 64 * (i + 1)));
+    return { signatures, message: b.slice(end) };
+  }
+
+  function sameBytes(a, b) {
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+    return diff === 0;
+  }
+
+  // Checks what the wallet handed back before anything is sent:
+  //  - the message is byte-for-byte the one we built (same fee payer, same mine_to instruction, same blockhash)
+  //  - the fee payer (account 0) is the connected wallet
+  //  - the fee payer's signature slot holds a valid Ed25519 signature over that message
+  async function checkWalletSignedTx(unsignedBytes, signedBytes, feePayer) {
+    let want, got;
+    try { want = splitTransaction(unsignedBytes); } catch (e) { return { ok: false, error: "internal: " + e.message }; }
+    try { got = splitTransaction(signedBytes); } catch (_) { return { ok: false, error: "The wallet returned something that is not a Solana transaction." }; }
+    if (!sameBytes(want.message, got.message)) {
+      return { ok: false, error: "The wallet changed the transaction before signing it. Nothing was sent." };
+    }
+    if (got.signatures.length !== want.signatures.length) {
+      return { ok: false, error: "The wallet returned the wrong number of signatures. Nothing was sent." };
+    }
+    const msg = got.message;
+    // message: 3 header bytes, compact account count, then 32-byte account keys (fee payer first)
+    const count = readCompactU16(msg, 3);
+    if (msg[0] !== got.signatures.length || count.next + 32 > msg.length) {
+      return { ok: false, error: "The signed transaction has an unexpected layout. Nothing was sent." };
+    }
+    const payer = msg.slice(count.next, count.next + 32);
+    if (!sameBytes(payer, encodePubkey(feePayer))) {
+      return { ok: false, error: "The signed transaction's fee payer is not the connected wallet. Nothing was sent." };
+    }
+    const sig = got.signatures[0];
+    if (sig.every((x) => x === 0)) return { ok: false, error: "The wallet did not sign the transaction. Nothing was sent." };
+    let valid = false;
+    try { valid = await verify(msg, sig, payer); } catch (_) { valid = false; }
+    if (!valid) return { ok: false, error: "The wallet's signature does not check out. Nothing was sent." };
+    const bytes = signedBytes instanceof Uint8Array ? signedBytes : new Uint8Array(signedBytes);
+    return { ok: true, bytes, base64: b64encode(bytes), signature: b58encode(sig) };
+  }
+
   // ---- payout validation (mirrors Python parse_payout) ----
   function validatePayoutAddress(text, settings, feeWalletStr) {
     const t = String(text || "").trim().replace(/^["']|["']$/g, "");
@@ -469,6 +547,7 @@
     generateKeypair, keypairFromSecret, sign, verify, isOnCurve: ed25519OnCurve, ed25519OnCurve,
     findProgramAddress, associatedTokenAddress, decodeConfig,
     buildMessage, signTransaction, buildMineToIx, buildSystemTransferIx, buildMineToTx, buildSweepTx,
+    buildUnsignedMineToTx, splitTransaction, checkWalletSignedTx,
     validatePayoutAddress, validateRpcUrl, verifyDevnetRpc, rpc, pubkeyStr, encodePubkey,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

@@ -52,6 +52,23 @@
     btnBench: $("btn-bench"),
     benchResult: $("bench-result"),
     advanced: $("advanced"),
+    walletList: $("wallet-list"),
+    walletHelp: $("wallet-help"),
+    walletError: $("wallet-error"),
+    walletDisconnected: $("wallet-disconnected"),
+    walletConnected: $("wallet-connected"),
+    walletState: $("wallet-state"),
+    walletName: $("wallet-name"),
+    walletAddr: $("wallet-addr"),
+    walletReward: $("wallet-reward"),
+    walletSol: $("wallet-sol"),
+    walletSumo: $("wallet-sumo"),
+    walletLow: $("wallet-low"),
+    btnWalletDetect: $("btn-wallet-detect"),
+    btnWalletFaucet: $("btn-wallet-faucet"),
+    btnWalletRefresh: $("btn-wallet-refresh"),
+    btnWalletDisconnect: $("btn-wallet-disconnect"),
+    modeNote: $("mode-note"),
   };
 
   let settings = {
@@ -168,15 +185,24 @@
 
   function updateStartEnabled() {
     let reason = "";
-    if (!payout) reason = "Confirm a payout address first.";
-    else if (!feeKp) reason = "Fee wallet missing.";
-    else if (chain && Number(el.feeSol.dataset.lamports || 0) < MIN_FEE_SOL * UNIT) {
-      reason = "Fee wallet needs a little devnet SOL (open the faucet, then Refresh).";
-    } else if (!chain) reason = "Loading chain state…";
+    const mode = activeMode();
+    if (mode === "wallet") {
+      if (walletLamports !== null && walletLamports < MIN_FEE_SOL * UNIT) {
+        reason = "Connected wallet needs a little devnet SOL (open the faucet, then Refresh balances).";
+      } else if (!chain) reason = "Loading chain state…";
+    } else if (mode === "temp") {
+      if (!feeKp) reason = "Fee wallet missing.";
+      else if (chain && Number(el.feeSol.dataset.lamports || 0) < MIN_FEE_SOL * UNIT) {
+        reason = "Fee wallet needs a little devnet SOL (open the faucet, then Refresh).";
+      } else if (!chain) reason = "Loading chain state…";
+    } else {
+      reason = "Connect a wallet in Step 1 (or set up the temporary browser wallet under Advanced).";
+    }
     el.startReason.textContent = reason;
-    el.btnStart.disabled = !!reason || mining;
-    el.btnStop.disabled = !mining;
-    el.threadRange.disabled = mining;
+    el.btnStart.disabled = !!reason || sessionActive;
+    el.btnStop.disabled = !sessionActive;
+    el.threadRange.disabled = sessionActive;
+    showModeNote();
   }
 
   // Returns the fee wallet balance in lamports, or null if it could not be read.
@@ -228,6 +254,8 @@
   }
 
   function stopWorkers() {
+    winLock = 0; // a new run (or a stop) releases the single-flight win lock
+    sessionActive = false; // callers that keep mining (startWorkers) set it again straight after
     for (const w of workers) {
       try { w.postMessage({ type: "stop" }); w.terminate(); } catch (_) {}
     }
@@ -241,15 +269,19 @@
     stopWorkers();
     const n = Number(el.threadRange.value) || 1;
     const challenge = chain.challenge;
-    const payoutBytes = S.b58decode(payout);
+    const grindPayout = activeMode() === "wallet" ? conn.address : payout;
+    const payoutBytes = S.b58decode(grindPayout);
     const startGuess = BigInt("0x" + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("")) & ((1n << 62n) - 1n);
     totalHashes = 0;
     sessionGuesses = 0n;
     lastHashSample = { t: performance.now(), h: 0 };
     hashRate = 0;
     mining = true;
+    sessionActive = true;
+    runChallenge = chain.challenge;
+    pausedForApproval = false;
     setStatus("mining", "[MINING]");
-    log("MINE", "Started with " + n + " thread" + (n === 1 ? "" : "s") + ". Block #" + chain.blocksMined + ", difficulty " + chain.difficultyBits.toFixed(1) + " bits.");
+    log("MINE", (activeMode() === "wallet" ? "Connected-wallet mode. " : "Temporary browser wallet mode. ") + "Started with " + n + " thread" + (n === 1 ? "" : "s") + ". Block #" + chain.blocksMined + ", difficulty " + chain.difficultyBits.toFixed(1) + " bits.");
 
     for (let i = 0; i < n; i++) {
       const w = new Worker("worker.js");
@@ -275,6 +307,10 @@
         const prev = chain.blocksMined;
         await loadChain();
         if (chain.blocksMined !== prev) {
+          if (pausedForApproval) {
+            log("CHAIN", "New block on-chain (#" + chain.blocksMined + ") while waiting for the wallet approval.");
+            return;
+          }
           log("CHAIN", "New block on-chain (#" + chain.blocksMined + "). Restarting grind.");
           startWorkers();
         }
@@ -297,15 +333,29 @@
         lastHashSample = { t: now, h: totalHashes };
       }
     } else if (msg.type === "found") {
+      // Single-flight: at easy difficulty several threads can report a win at almost the same moment.
+      // Only the first one is handled; later "found" messages are ignored until it is finished.
+      if (!sessionActive || winLock) return;
+      const myLock = ++winSerial;
+      winLock = myLock;
+      pauseWorkers(); // stop every thread straight away, before any network or wallet step
+      const release = () => { if (winLock === myLock) winLock = 0; };
       const guess = BigInt(msg.guess);
       log("WIN", "Winning guess #" + guess.toString() + " found — submitting…");
       setStatus("submit", "[SUBMITTING WIN]");
+      if (activeMode() === "wallet") {
+        submitWinWithWallet(guess).catch((e) => {
+          log("ERROR", "Submit failed: " + ((e && e.message) || e));
+        }).then(release, release);
+        return;
+      }
+      // Temporary-wallet mode: stop the threads, submit, and wait for the user to press Start again (as before).
       stopWorkers();
       submitWin(guess).catch((e) => {
         log("ERROR", "Submit failed: " + e.message);
         setStatus("error", "[ERROR]");
         updateStartEnabled();
-      });
+      }).then(release, release);
     }
   }
 
@@ -459,6 +509,417 @@
     });
   }
 
+
+  // ======================================================================
+  // Connected wallet mode (Wallet Standard, implemented by hand, no libraries).
+  // The connected wallet is the fee payer and signs each winning mine_to transaction itself.
+  // ======================================================================
+  const DEVNET_CHAIN = "solana:devnet";
+  const detectedWallets = [];
+  let conn = null; // { wallet, account, address, off }
+  let connecting = false;
+  let sessionActive = false; // true from Start until Stop (covers the pause while a wallet approval is open)
+  let pausedForApproval = false;
+  let walletLamports = null;
+  let runSeq = 0;
+  let winLock = 0; // non-zero while one winning guess is being handled (single-flight)
+  let winSerial = 0;
+  let runChallenge = null; // challenge the current workers are grinding // bumped whenever mining stops or restarts, so late approvals are ignored
+
+  function activeMode() {
+    if (conn) return "wallet";
+    if (payout) return "temp";
+    return "none";
+  }
+
+  function walletSupportsConnectAndSign(w) {
+    const f = w && w.features;
+    return !!(f && f["standard:connect"] && typeof f["standard:connect"].connect === "function"
+      && f["solana:signTransaction"] && typeof f["solana:signTransaction"].signTransaction === "function");
+  }
+  function walletSupportsDevnet(w) {
+    return !!(w && Array.isArray(w.chains) && w.chains.indexOf(DEVNET_CHAIN) !== -1);
+  }
+
+  function addDetectedWallet(w) {
+    if (!w || typeof w !== "object" || detectedWallets.indexOf(w) !== -1) return;
+    if (!walletSupportsConnectAndSign(w)) return;
+    detectedWallets.push(w);
+    renderWalletList();
+  }
+
+  function discoverWallets() {
+    const api = Object.freeze({
+      register: function () {
+        for (const w of arguments) addDetectedWallet(w);
+        return function () {};
+      },
+    });
+    window.addEventListener("wallet-standard:register-wallet", function (event) {
+      try {
+        const cb = event.detail;
+        if (typeof cb === "function") cb(api);
+      } catch (_) { /* ignore a broken wallet registration */ }
+    });
+    try {
+      let ev;
+      try {
+        ev = new CustomEvent("wallet-standard:app-ready", { detail: api });
+      } catch (_) {
+        ev = document.createEvent("CustomEvent");
+        ev.initCustomEvent("wallet-standard:app-ready", false, false, api);
+      }
+      window.dispatchEvent(ev);
+    } catch (_) { /* ignore */ }
+    renderWalletList();
+  }
+
+  function renderWalletList() {
+    if (!el.walletList) return;
+    while (el.walletList.firstChild) el.walletList.removeChild(el.walletList.firstChild);
+    const usable = detectedWallets.filter(walletSupportsDevnet);
+    const noDevnet = detectedWallets.filter((w) => !walletSupportsDevnet(w));
+    for (const w of usable) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn primary";
+      b.textContent = "Connect " + String(w.name || "wallet");
+      b.disabled = connecting || !!conn;
+      b.addEventListener("click", () => { connectWallet(w).catch((e) => showWalletError(e.message)); });
+      el.walletList.appendChild(b);
+    }
+    for (const w of noDevnet) {
+      const p = document.createElement("p");
+      p.className = "reason";
+      p.textContent = "[NOT AVAILABLE] " + String(w.name || "A wallet") + " was found but does not support Solana devnet.";
+      el.walletList.appendChild(p);
+    }
+    el.walletHelp.hidden = usable.length > 0;
+  }
+
+  function showWalletError(msg) {
+    el.walletError.textContent = msg;
+    el.walletError.style.display = msg ? "block" : "none";
+  }
+
+  function pickDevnetAccount(accounts, preferAddress) {
+    const list = Array.from(accounts || []);
+    const ok = list.filter((a) => a && typeof a.address === "string"
+      && (!a.chains || Array.from(a.chains).indexOf(DEVNET_CHAIN) !== -1)
+      && (!a.features || Array.from(a.features).indexOf("solana:signTransaction") !== -1));
+    if (preferAddress) {
+      const same = ok.find((a) => a.address === preferAddress);
+      if (same) return same;
+    }
+    return ok[0] || null;
+  }
+
+  function shortAddr(a) {
+    return a.length > 12 ? a.slice(0, 6) + "…" + a.slice(-6) : a;
+  }
+
+  async function connectWallet(w) {
+    if (connecting) return;
+    if (!walletSupportsDevnet(w)) { showWalletError(String(w.name || "This wallet") + " does not support Solana devnet."); return; }
+    connecting = true;
+    showWalletError("");
+    renderWalletList();
+    try {
+      const res = await w.features["standard:connect"].connect();
+      const accounts = (res && res.accounts) || w.accounts || [];
+      const account = pickDevnetAccount(accounts);
+      if (account && account.publicKey && account.publicKey.length === 32 && S.b58encode(account.publicKey) !== S.b58encode(S.b58decode(account.address))) {
+        throw new Error("The wallet's account details do not match its address.");
+      }
+      if (!account) throw new Error("The wallet did not share a Solana devnet account. Switch the wallet to devnet or testnet mode and try again.");
+      await useConnectedAccount(w, account);
+    } catch (e) {
+      const m = (e && e.message) ? e.message : String(e);
+      showWalletError(/reject|denied|declin|cancel/i.test(m) ? "Connection cancelled in the wallet." : "Could not connect: " + m);
+    } finally {
+      connecting = false;
+      renderWalletList();
+    }
+  }
+
+  // Validates the connected address with the same payout validator, then switches to connected-wallet mode.
+  async function useConnectedAccount(w, account) {
+    const fee = feeAddrStr();
+    const check = S.validatePayoutAddress(account.address, settings, fee);
+    if (!check.ok) {
+      showWalletError("This wallet's address can't receive $SUMO rewards: " + check.error);
+      try {
+        const d = w.features["standard:disconnect"];
+        if (d && typeof d.disconnect === "function") await d.disconnect();
+      } catch (_) {}
+      return false;
+    }
+    if (sessionActive) stopSession("Switched wallet account.");
+    if (conn && conn.off) { try { conn.off(); } catch (_) {} }
+    conn = { wallet: w, account, address: check.address, off: null };
+    const events = w.features["standard:events"];
+    if (events && typeof events.on === "function") {
+      try {
+        conn.off = events.on("change", (props) => { onWalletChange(w, props || {}); });
+      } catch (_) { conn.off = null; }
+    }
+    log("WALLET", "Connected " + String(w.name || "wallet") + " (" + shortAddr(conn.address) + "). Rewards go to this address.");
+    showWalletUI();
+    await refreshConnectedBalances();
+    updateStartEnabled();
+    return true;
+  }
+
+  function onWalletChange(w, props) {
+    if (!conn || conn.wallet !== w) return;
+    if (!props.accounts) return;
+    const next = pickDevnetAccount(props.accounts, null);
+    if (!next) {
+      clearConnection("The wallet disconnected or no longer shares a devnet account.");
+      return;
+    }
+    if (next.address === conn.address) { conn.account = next; return; }
+    const check = S.validatePayoutAddress(next.address, settings, feeAddrStr());
+    if (!check.ok) {
+      clearConnection("The wallet switched to an address that can't receive $SUMO rewards: " + check.error);
+      return;
+    }
+    if (sessionActive) stopSession("Wallet account changed.");
+    conn.account = next;
+    conn.address = check.address;
+    log("WALLET", "Wallet account changed to " + shortAddr(conn.address) + ". Rewards now go there. Press Start to mine again.");
+    showWalletUI();
+    refreshConnectedBalances().then(updateStartEnabled);
+  }
+
+  function clearConnection(reason) {
+    if (!conn) return;
+    if (conn.off) { try { conn.off(); } catch (_) {} }
+    conn = null;
+    walletLamports = null;
+    if (sessionActive && !payout) stopSession("Wallet disconnected.");
+    else if (sessionActive) stopSession("Wallet disconnected.");
+    if (reason) log("WALLET", reason);
+    showWalletUI();
+    updateStartEnabled();
+  }
+
+  async function disconnectWallet() {
+    if (!conn) return;
+    const w = conn.wallet;
+    const d = w.features["standard:disconnect"];
+    if (d && typeof d.disconnect === "function") {
+      try { await d.disconnect(); } catch (e) { log("WARN", "Wallet disconnect: " + ((e && e.message) || e)); }
+    }
+    clearConnection("Disconnected " + String(w.name || "wallet") + ".");
+  }
+
+  function showWalletUI() {
+    el.walletConnected.hidden = !conn;
+    el.walletDisconnected.hidden = !!conn;
+    if (conn) {
+      el.walletName.textContent = String(conn.wallet.name || "wallet");
+      el.walletAddr.textContent = conn.address;
+      el.walletReward.textContent = conn.address;
+      el.walletState.textContent = "[CONNECTED]";
+      el.walletState.dataset.state = "connected";
+    }
+    renderWalletList();
+    showModeNote();
+  }
+
+  function showModeNote() {
+    const m = activeMode();
+    if (m === "wallet") el.modeNote.textContent = "Mode: connected wallet (" + String(conn.wallet.name || "wallet") + ", " + shortAddr(conn.address) + "). Your wallet approves each block you win.";
+    else if (m === "temp") el.modeNote.textContent = "Mode: temporary browser wallet (Advanced). Rewards go to the saved payout address.";
+    else el.modeNote.textContent = "Mode: no wallet connected yet. Connect a wallet in Step 1, or use the temporary browser wallet under Advanced.";
+  }
+
+  async function refreshConnectedBalances() {
+    if (!conn) return null;
+    const addr = conn.address;
+    try {
+      const info = await S.rpc(rpcUrl, "getBalance", [addr, { commitment: "confirmed" }]);
+      if (!conn || conn.address !== addr) return null;
+      walletLamports = Number(info.value || 0);
+      el.walletSol.textContent = fmtSol(walletLamports) + " SOL";
+    } catch (e) {
+      walletLamports = null;
+      el.walletSol.textContent = "— (could not check)";
+      log("ERROR", "Connected wallet balance check failed: " + e.message);
+    }
+    try {
+      const ata = S.associatedTokenAddress(addr, settings.mint);
+      let sumo = 0;
+      try {
+        const bal = await S.rpc(rpcUrl, "getTokenAccountBalance", [ata.addressStr, { commitment: "confirmed" }]);
+        sumo = Number(bal.value.amount);
+      } catch (_) { sumo = 0; }
+      if (conn && conn.address === addr) el.walletSumo.textContent = fmtSumo(sumo) + " SUMO";
+    } catch (_) {}
+    const low = walletLamports !== null && walletLamports < MIN_FEE_SOL * UNIT;
+    el.walletLow.hidden = !low;
+    updateStartEnabled();
+    return walletLamports;
+  }
+
+  function pauseWorkers() {
+    for (const w of workers) { try { w.postMessage({ type: "pause" }); } catch (_) {} }
+    pausedForApproval = true;
+  }
+  function resumeWorkers() {
+    pausedForApproval = false;
+    if (!sessionActive) return;
+    for (const w of workers) { try { w.postMessage({ type: "resume" }); } catch (_) {} }
+    setStatus("mining", "[MINING]");
+  }
+
+  function stopSession(reason) {
+    runSeq++;
+    stopWorkers();
+    sessionActive = false;
+    pausedForApproval = false;
+    setStatus("idle", "[IDLE]");
+    if (reason) log("MINE", "Stopped. " + reason);
+    updateStartEnabled();
+  }
+
+  function isUserRejection(e) {
+    const m = String((e && (e.message || e.reason)) || e || "");
+    const code = e && (e.code !== undefined ? e.code : null);
+    return code === 4001 || /reject|denied|declin|cancel/i.test(m);
+  }
+
+  function looksStale(text) {
+    return /stale|already been|already solved|BlockhashNotFound|blockhash not found|InvalidChallenge|challenge|BadSolution|invalid solution/i.test(String(text || ""));
+  }
+
+  // Connected-wallet win: pause, build unsigned mine_to with the wallet as fee payer, ask the wallet to sign,
+  // check what came back, send through the verified devnet RPC, wait for confirmation, then carry on.
+  async function submitWinWithWallet(guess) {
+    const seq = runSeq;
+    const c = conn;
+    if (!c) { resumeWorkers(); return; }
+    const challengeChanged = () => !!(runChallenge && chain && S.b58encode(chain.challenge) !== S.b58encode(runChallenge));
+    const carryOnFresh = (why) => {
+      // Stale: the challenge moved on, so restart the grind on the new challenge.
+      if (seq !== runSeq || !sessionActive) return;
+      if (why) log("MINE", why + " Carrying on mining.");
+      if (challengeChanged()) startWorkers();
+      else resumeWorkers();
+    };
+    pauseWorkers();
+    setStatus("approve", "[PAUSED — WAITING FOR WALLET APPROVAL]");
+    const carryOn = (why) => {
+      if (seq !== runSeq || !sessionActive) return;
+      if (why) log("MINE", why + " Carrying on mining.");
+      resumeWorkers();
+    };
+    try {
+      if (!(await requireDevnet("Submitting a win"))) { stopSession("The RPC is not confirmed to be Solana devnet."); return; }
+      const before = chain ? chain.challenge : null;
+      await loadChain();
+      const payoutAddr = c.address;
+      const payoutBytes = S.b58decode(payoutAddr);
+      if (typeof powHash === "undefined") throw new Error("sha256 helpers missing");
+      const digest = powHash(chain.challenge, payoutBytes, guess);
+      if (workValue(digest) > chain.target) {
+        carryOnFresh("Guess #" + guess.toString() + " is stale: someone else mined this block first.");
+        return;
+      }
+      void before;
+      const ata = S.associatedTokenAddress(payoutAddr, settings.mint);
+      const bh = await S.rpc(rpcUrl, "getLatestBlockhash", [{ commitment: "confirmed" }]);
+      const unsigned = S.buildUnsignedMineToTx({
+        programId: settings.program_id,
+        feePayer: payoutAddr, // the connected wallet pays the fee and signs
+        payout: payoutAddr,
+        config: settings.config,
+        mint: settings.mint,
+        payoutAta: ata.addressStr,
+        challenge: chain.challenge,
+        guess,
+        recentBlockhash: bh.value.blockhash,
+      });
+      if (unsigned.accountKeys[0] !== c.address) throw new Error("internal: fee payer mismatch");
+      if (c.account.publicKey && c.account.publicKey.length === 32 && S.b58encode(c.account.publicKey) !== c.address) {
+        throw new Error("The connected wallet's account details do not match. Nothing was sent.");
+      }
+      // Dry run without signature checks, so a stale win doesn't bother the wallet.
+      try {
+        const sim = await S.rpc(rpcUrl, "simulateTransaction", [
+          unsigned.base64, { encoding: "base64", commitment: "confirmed", sigVerify: false },
+        ]);
+        if (sim.value && sim.value.err) {
+          const txt = JSON.stringify(sim.value.err);
+          // The guess passed the local check a moment ago, so a failed dry run means the chain moved on
+          // (someone else mined first) or the program refused it. Don't bother the wallet; carry on.
+          carryOnFresh("Guess #" + guess.toString() + " is stale or was rejected by the program (" + txt + ").");
+          return;
+        }
+      } catch (e) {
+        if (/Simulation failed/.test(e.message)) throw e;
+        log("WARN", "simulate: " + e.message);
+      }
+      if (seq !== runSeq || !sessionActive) return;
+      log("WIN", "Approve guess #" + guess.toString() + " in " + String(c.wallet.name || "your wallet") + " to claim this block.");
+      let signed;
+      try {
+        const out = await c.wallet.features["solana:signTransaction"].signTransaction({
+          account: c.account,
+          transaction: unsigned.bytes,
+          chain: DEVNET_CHAIN,
+        });
+        const first = Array.isArray(out) ? out[0] : out;
+        signed = first && first.signedTransaction;
+      } catch (e) {
+        if (isUserRejection(e)) { carryOnFresh("You rejected the approval for guess #" + guess.toString() + " in the wallet, so this block was not claimed."); return; }
+        throw e;
+      }
+      if (seq !== runSeq || !sessionActive) { log("MINE", "Approval came back after mining stopped. Nothing was sent."); return; }
+      if (!signed) throw new Error("The wallet did not return a signed transaction.");
+      if (signed instanceof ArrayBuffer) signed = new Uint8Array(signed);
+      if (Array.isArray(signed)) signed = new Uint8Array(signed);
+      const checked = await S.checkWalletSignedTx(unsigned.bytes, signed, c.address);
+      if (!checked.ok) throw new Error(checked.error);
+      if (!conn || conn.address !== c.address) { log("MINE", "The connected account changed while approving. Nothing was sent."); return; }
+      if (!(await requireDevnet("Submitting a win"))) { stopSession("The RPC is not confirmed to be Solana devnet."); return; }
+      setStatus("submit", "[SUBMITTING WIN]");
+      let sig;
+      try {
+        sig = await S.rpc(rpcUrl, "sendTransaction", [checked.base64, { encoding: "base64", preflightCommitment: "confirmed" }]);
+      } catch (e) {
+        if (looksStale(e.message)) {
+          carryOnFresh("Guess #" + guess.toString() + " was not accepted (" + e.message + "); it may be stale because someone else mined first.");
+          return;
+        }
+        throw e;
+      }
+      log("TX", "Submitted " + sig.slice(0, 8) + "…", EXPLORER_TX + sig + "?cluster=devnet");
+      let outcome;
+      try {
+        outcome = await waitForConfirmation(sig);
+      } catch (e) {
+        if (looksStale(e.message)) {
+          carryOnFresh("Guess #" + guess.toString() + " failed on-chain (" + e.message + "); it may be stale because someone else mined first.");
+          return;
+        }
+        throw e;
+      }
+      if (outcome !== "confirmed") throw new Error("Not confirmed in 60s: " + sig);
+      log("OK", "Block confirmed! Rewards go to your connected wallet.");
+      await loadChain();
+      await refreshConnectedBalances();
+      if (seq === runSeq && sessionActive) startWorkers();
+    } catch (e) {
+      log("ERROR", "Submit failed: " + e.message);
+      if (seq === runSeq && sessionActive) {
+        setStatus("error", "[ERROR]");
+        resumeWorkers();
+      }
+    }
+  }
+
   // ---- UI wiring ----
   el.btnPayoutCheck.addEventListener("click", () => {
     el.payoutError.textContent = "";
@@ -482,6 +943,7 @@
     el.payoutInput.value = "";
     showPayoutUI();
     log("PAYOUT", "Saved payout address.");
+    showModeNote();
     refreshBalances();
     updateStartEnabled();
   });
@@ -528,7 +990,19 @@
     el.btnStart.disabled = true;
     try {
       if (!(await requireDevnet("Mining"))) return;
+      if (activeMode() === "wallet") {
+        const bal = await refreshConnectedBalances();
+        if (bal === null) { log("ERROR", "Mining not started: could not check the connected wallet's devnet SOL balance."); return; }
+        if (bal < MIN_FEE_SOL * UNIT) {
+          log("WALLET", "Mining not started: the connected wallet has " + fmtSol(bal) + " devnet SOL. Get free devnet SOL from the faucet (" + FAUCET + "), then Refresh balances.");
+          el.walletLow.hidden = false;
+          return;
+        }
+      } else if (activeMode() === "none") {
+        return;
+      }
       if (!chain) await loadChain();
+      runSeq++;
       startWorkers();
     } catch (e) {
       log("ERROR", e.message);
@@ -538,10 +1012,7 @@
     }
   });
   el.btnStop.addEventListener("click", () => {
-    stopWorkers();
-    setStatus("idle", "[IDLE]");
-    log("MINE", "Stopped.");
-    updateStartEnabled();
+    stopSession("Stopped by you.");
   });
 
   const maxThreads = Math.max(1, navigator.hardwareConcurrency || 4);
@@ -613,6 +1084,20 @@
     }
     tick();
   });
+
+  el.btnWalletDetect.addEventListener("click", () => {
+    renderWalletList();
+    log("WALLET", detectedWallets.length ? "Wallet check done." : "Still no wallet found in this browser.");
+  });
+  el.btnWalletDisconnect.addEventListener("click", () => { disconnectWallet().catch((e) => log("ERROR", e.message)); });
+  el.btnWalletRefresh.addEventListener("click", () => {
+    refreshConnectedBalances().then(() => loadChain()).catch((e) => log("ERROR", e.message));
+  });
+  el.btnWalletFaucet.addEventListener("click", () => {
+    window.open(FAUCET, "_blank", "noopener,noreferrer");
+  });
+  discoverWallets();
+  showWalletUI();
 
   // boot
   el.rpcInput.value = rpcUrl;

@@ -3,6 +3,7 @@
 // Headless-Chrome behaviour checks for the hidden devnet browser miner (docs/mine/).
 // Serves docs/ on 127.0.0.1 and mocks every RPC call inside the page, so nothing leaves this machine.
 // Needs google-chrome (or chromium) and Node 22+ (global WebSocket). Skips with exit 0 if Chrome is missing.
+const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
 const os = require("os");
@@ -64,7 +65,82 @@ class CDP {
 }
 
 // Installed before any page script. Mocks fetch for RPC calls and records dialogs.
-const MOCK = "(async () => {})();\n(() => {\n    const cfg = __CFG__;\n    window.__rpcCalls = [];\n    window.__dialogs = [];\n    window.__opened = [];\n    if (cfg.breakStorage) {\n      Object.defineProperty(window, \"localStorage\", { get() { throw new DOMException(\"blocked\", \"SecurityError\"); } });\n    } else if (!sessionStorage.getItem(\"__seeded\")) {\n      localStorage.clear();\n      for (const [k, v] of Object.entries(cfg.storage || {})) localStorage.setItem(k, v);\n      sessionStorage.setItem(\"__seeded\", \"1\");\n    }\n    window.confirm = (msg) => { window.__dialogs.push({ type: \"confirm\", msg: String(msg) }); return cfg.confirmAnswer !== false; };\n    window.alert = (msg) => { window.__dialogs.push({ type: \"alert\", msg: String(msg) }); };\n    window.open = (url, target, features) => { window.__opened.push({ url, target, features }); return null; };\n    const reply = (result) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: \"2.0\", id: 1, result }), { status: 200, headers: { \"Content-Type\": \"application/json\" } }));\n    window.fetch = (url, opts) => {\n      if (!opts || !opts.body) return Promise.reject(new Error(\"unexpected fetch \" + url));\n      const body = JSON.parse(opts.body);\n      window.__rpcCalls.push({ url: String(url), method: body.method });\n      switch (body.method) {\n        case \"getGenesisHash\": return reply(String(url).includes(\"mainnet\") ? cfg.mainnetHash : cfg.devnetHash);\n        case \"getBalance\": return cfg.balanceFails ? Promise.reject(new Error(\"offline\")) : reply({ value: cfg.feeLamports });\n        case \"getAccountInfo\": return reply({ value: null });\n        case \"getTokenAccountBalance\": return Promise.reject(new Error(\"no token account\"));\n        case \"getLatestBlockhash\": return reply({ value: { blockhash: \"11111111111111111111111111111111\", lastValidBlockHeight: 1 } });\n        case \"sendTransaction\": return reply(\"5\".repeat(64));\n        case \"getSignatureStatuses\": return reply({ value: [cfg.sweepStatus || null] });\n        default: return reply(null);\n      }\n    };\n})();\n";
+const MOCK = "(async () => {})();\n(() => {\n    const cfg = __CFG__;\n    window.__rpcCalls = [];\n    window.__logHistory = [];\n    new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) { if (n.nodeType === 1 && n.tagName === 'LI' && n.parentNode && n.parentNode.id === 'activity') window.__logHistory.push(n.textContent); } }).observe(document, { childList: true, subtree: true });\n    window.__dialogs = [];\n    window.__opened = [];\n    if (cfg.breakStorage) {\n      Object.defineProperty(window, \"localStorage\", { get() { throw new DOMException(\"blocked\", \"SecurityError\"); } });\n    } else if (!sessionStorage.getItem(\"__seeded\")) {\n      localStorage.clear();\n      for (const [k, v] of Object.entries(cfg.storage || {})) localStorage.setItem(k, v);\n      sessionStorage.setItem(\"__seeded\", \"1\");\n    }\n    window.confirm = (msg) => { window.__dialogs.push({ type: \"confirm\", msg: String(msg) }); return cfg.confirmAnswer !== false; };\n    window.alert = (msg) => { window.__dialogs.push({ type: \"alert\", msg: String(msg) }); };\n    window.open = (url, target, features) => { window.__opened.push({ url, target, features }); return null; };\n    const reply = (result) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: \"2.0\", id: 1, result }), { status: 200, headers: { \"Content-Type\": \"application/json\" } }));\n    window.fetch = (url, opts) => {\n      if (!opts || !opts.body) return Promise.reject(new Error(\"unexpected fetch \" + url));\n      const body = JSON.parse(opts.body);\n      window.__rpcCalls.push({ url: String(url), method: body.method, params: body.params });\n      if (body.method === \"simulateTransaction\" && cfg.simErr) return reply({ value: { err: cfg.simErr, logs: [] } });\n      switch (body.method) {\n        case \"getGenesisHash\": return reply(String(url).includes(\"mainnet\") ? cfg.mainnetHash : cfg.devnetHash);\n        case \"getBalance\": return cfg.balanceFails ? Promise.reject(new Error(\"offline\")) : reply({ value: cfg.feeLamports });\n        case \"getAccountInfo\": return reply({ value: cfg.configB64 ? { data: [cfg.configB64, \"base64\"], owner: \"x\", lamports: 1, executable: false } : null });\n        case \"getTokenAccountBalance\": return Promise.reject(new Error(\"no token account\"));\n        case \"getLatestBlockhash\": return reply({ value: { blockhash: \"11111111111111111111111111111111\", lastValidBlockHeight: 1 } });\n        case \"sendTransaction\": return reply(\"5\".repeat(64));\n        case \"getSignatureStatuses\": return reply({ value: [cfg.sweepStatus || null] });\n        default: return reply(null);\n      }\n    };\n})();\n";
+// Mock Wallet Standard wallets, registered before any page script runs.
+// mode: "late" registers by dispatching wallet-standard:register-wallet after load (wallet loads after the app);
+//       otherwise the wallet listens for wallet-standard:app-ready (wallet loaded first).
+// sign: "ok" signs with the mock key, "reject" throws a user-rejection error, "tamper" signs a changed message,
+//       "unsigned" returns the transaction without a signature.
+function walletMockScript(wcfg) {
+  const body = [
+    "(() => {",
+    "  const wc = " + JSON.stringify(wcfg) + ";",
+    "  const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';",
+    "  const b58 = (bytes) => { let n = 0n; for (const b of bytes) n = n * 256n + BigInt(b); let s = ''; while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; } for (const b of bytes) { if (b === 0) s = '1' + s; else break; } return s || '1'; };",
+    "  const PKCS8 = Uint8Array.from([0x30,0x2e,0x02,0x01,0x00,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x04,0x22,0x04,0x20]);",
+    "  const keys = {};",
+    "  async function keyFor(seedByte) {",
+    "    if (keys[seedByte]) return keys[seedByte];",
+    "    const seed = new Uint8Array(32).fill(seedByte);",
+    "    const der = new Uint8Array(48); der.set(PKCS8); der.set(seed, 16);",
+    "    const priv = await crypto.subtle.importKey('pkcs8', der, { name: 'Ed25519' }, false, ['sign']);",
+    "    keys[seedByte] = { priv };",
+    "    return keys[seedByte];",
+    "  }",
+    "  window.__wallet = { signRequests: [], connectCalls: 0, disconnectCalls: 0 };",
+    "  function makeAccount(seedByte, chains) {",
+    "    const pub = Uint8Array.from(wc.pubkeys[seedByte]);",
+    "    return { address: b58(pub), publicKey: pub, chains, features: ['solana:signTransaction'], label: 'mock ' + seedByte, _seed: seedByte };",
+    "  }",
+    "  function makeWallet(spec) {",
+    "    const listeners = [];",
+    "    const w = {",
+    "      version: '1.0.0', name: spec.name, icon: 'data:image/png;base64,iVBORw0KGgo=', chains: spec.chains, accounts: [],",
+    "      features: {",
+    "        'standard:connect': { version: '1.0.0', connect: async () => { window.__wallet.connectCalls++; w.accounts = [makeAccount(spec.seed, spec.chains)]; return { accounts: w.accounts }; } },",
+    "        'solana:signTransaction': { version: '1.0.0', supportedTransactionVersions: ['legacy'], signTransaction: async (...inputs) => {",
+    "          const out = [];",
+    "          for (const inp of inputs) {",
+    "            const tx = new Uint8Array(inp.transaction);",
+    "            window.__wallet.signRequests.push({ chain: inp.chain, address: inp.account && inp.account.address, tx: Array.from(tx), keys: Object.keys(inp) });",
+    "            if (wc.sign === 'hold') { window.__wallet.holding = (window.__wallet.holding || 0) + 1; await new Promise((r) => { (window.__wallet.held = window.__wallet.held || []).push(r); }); }\n            if (wc.sign === 'reject') { const e = new Error('User rejected the request.'); e.code = 4001; throw e; }",
+    "            if (wc.sign === 'unsigned') { out.push({ signedTransaction: tx }); continue; }",
+    "            const n = tx[0];",
+    "            const msgStart = 1 + 64 * n;",
+    "            let msg = tx.slice(msgStart);",
+    "            if (wc.sign === 'tamper') { msg = msg.slice(); msg[msg.length - 1] ^= 1; }",
+    "            const k = await keyFor(inp.account._seed || spec.seed);",
+    "            const sig = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, k.priv, msg));",
+    "            const signed = new Uint8Array(1 + 64 * n + msg.length);",
+    "            signed[0] = n; signed.set(sig, 1); signed.set(msg, 1 + 64 * n);",
+    "            out.push({ signedTransaction: signed });",
+    "          }",
+    "          return out;",
+    "        } },",
+    "      },",
+    "    };",
+    "    if (spec.disconnect !== false) w.features['standard:disconnect'] = { version: '1.0.0', disconnect: async () => { window.__wallet.disconnectCalls++; w.accounts = []; } };",
+    "    if (spec.events !== false) w.features['standard:events'] = { version: '1.0.0', on: (ev, fn) => { if (ev === 'change') listeners.push(fn); return () => {}; } };",
+    "    w.__emit = (props) => { for (const fn of listeners) fn(props); };",
+    "    w.__account = (seedByte) => makeAccount(seedByte, spec.chains);",
+    "    window.__walletObj = window.__walletObj || {};",
+    "    window.__walletObj[spec.name] = w;",
+    "    return w;",
+    "  }",
+    "  const wallets = wc.wallets.map(makeWallet);",
+    "  const registerAll = (api) => { for (const w of wallets) api.register(w); };",
+    "  if (wc.mode === 'late') {",
+    "    window.addEventListener('load', () => setTimeout(() => {",
+    "      window.dispatchEvent(new CustomEvent('wallet-standard:register-wallet', { detail: registerAll }));",
+    "    }, 50));",
+    "  } else {",
+    "    window.addEventListener('wallet-standard:app-ready', (e) => registerAll(e.detail));",
+    "  }",
+    "})();",
+  ].join("\n");
+  return body;
+}
+
 function mockScript(cfg) { return MOCK.replace("__CFG__", () => JSON.stringify(cfg)); }
 
 async function main() {
@@ -93,6 +169,7 @@ async function main() {
     await s("Runtime.enable");
     const base = { devnetHash: DEVNET, mainnetHash: MAINNET, feeLamports: 0 };
     await s("Page.addScriptToEvaluateOnNewDocument", { source: mockScript(Object.assign(base, cfg || {})) });
+    if (cfg && cfg.walletMock) await s("Page.addScriptToEvaluateOnNewDocument", { source: walletMockScript(cfg.walletMock) });
     await s("Page.navigate", { url: "http://127.0.0.1:" + port + "/mine/" });
     const ev = async (expr) => {
       const r = await s("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
@@ -107,7 +184,9 @@ async function main() {
     await sleep(300);
     return { ev, close: () => cdp.send("Target.closeTarget", { targetId }) };
   }
-  const logs = (p) => p.ev("[...document.querySelectorAll('#activity li')].map(li => li.textContent).join('\\n')");
+  // Every line ever logged (recorded by a MutationObserver), so lines that scrolled out of the 80-line list still count.
+  const logs = (p) => p.ev("(window.__logHistory || []).join('\\n')");
+  const countLog = (p, re) => p.ev("(window.__logHistory || []).filter(t => " + re + ".test(t)).length");
   const calls = (p) => p.ev("window.__rpcCalls");
 
   try {
@@ -227,6 +306,292 @@ async function main() {
       ok("all new-tab links use noopener noreferrer", ext === true);
       await p.close();
     }
+
+    // ---------------- connected wallet (Wallet Standard) ----------------
+    const PUBKEYS = await (async () => {
+      const out = {};
+      for (const i of [1, 2]) {
+        const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.alloc(32, i)]);
+        const priv = crypto.createPrivateKey({ key: der, format: "der", type: "pkcs8" });
+        const pub = crypto.createPublicKey(priv).export({ format: "der", type: "spki" });
+        out[i] = Array.from(pub.subarray(pub.length - 32));
+      }
+      return out;
+    })();
+    const S = (() => { const sha = require(path.join(DOCS, "mine", "sha256.js")); global.sha256 = sha.sha256; return require(path.join(DOCS, "mine", "solana.js")); })();
+    const ADDR1 = S.b58encode(Uint8Array.from(PUBKEYS[1]));
+    const ADDR2 = S.b58encode(Uint8Array.from(PUBKEYS[2]));
+    const PROGRAM = "6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW";
+    const CONFIG = "AjCSGvVNV2FcDxGjMQbc2QEuJMx144XpuivkDX4e4Pad";
+    const MINT = "7VNZhAWFCKjrZVKcbU2sXxT5mNAbzYh8qmtD7HfePabR";
+    function configB64(blocks) {
+      const b = Buffer.alloc(226);
+      Buffer.from([155, 12, 170, 224, 30, 250, 204, 130]).copy(b, 0);
+      let o = 8 + 32 + 32 + 2 + 32;
+      b.writeBigUInt64LE(0xFFFFFFFFFFFFFFFFn, o); o += 8;
+      b.writeBigUInt64LE(1000000000n, o); o += 8;
+      b.writeBigUInt64LE(1000n, o); o += 8;
+      b.writeBigUInt64LE(10n, o); o += 8;
+      o += 8;
+      b.writeBigUInt64LE(1000000000000n, o); o += 8;
+      b.writeBigUInt64LE(BigInt(blocks), o);
+      return b.toString("base64");
+    }
+    const DEV = ["solana:devnet", "solana:mainnet"];
+    const phantom = (extra) => Object.assign({ name: "Mock Phantom", chains: DEV, seed: 1 }, extra || {});
+    const miningCfg = (walletMock, extra) => Object.assign({ configB64: configB64(78), feeLamports: 2000000000,
+      sweepStatus: { confirmationStatus: "confirmed", err: null }, walletMock }, extra || {});
+    const waitFor = async (p, expr, ms = 15000) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) { if (await p.ev(expr)) return true; await sleep(200); }
+      return false;
+    };
+    const clickConnect = async (p, name) => {
+      await p.ev("[...document.querySelectorAll('#wallet-list button')].find(b => b.textContent === " + JSON.stringify("Connect " + name) + ").click()");
+      await sleep(500);
+    };
+    const buttons = (p) => p.ev("[...document.querySelectorAll('#wallet-list button')].map(b => b.textContent)");
+
+    {
+      const p = await openPage({});
+      ok("no wallet: plain help is shown", (await p.ev("document.getElementById('wallet-help').hidden")) === false);
+      const help = await p.ev("document.getElementById('wallet-help').textContent");
+      ok("no wallet help: install Phantom or Solflare, devnet or testnet mode, phone wallet browser",
+        /Install Phantom or Solflare/.test(help) && /devnet or testnet mode/.test(help) && /inside the wallet app's own browser/.test(help));
+      ok("no wallet: no connect buttons", (await buttons(p)).length === 0);
+      ok("connect wallet is Step 1", /Step 1 — Connect your wallet/.test(await p.ev("document.getElementById('step-wallet').querySelector('h2').textContent")));
+      ok("temporary wallet section is collapsed by default", (await p.ev("document.getElementById('temp-wallet').open")) === false);
+      ok("temporary wallet section has the requested summary",
+        (await p.ev("document.querySelector('#temp-wallet > summary').textContent")) === "Advanced: use a temporary browser wallet instead");
+      ok("temporary wallet section still holds payout, fee wallet, sweep and forget",
+        await p.ev("['payout-input','fee-addr','btn-sweep','btn-forget','btn-copy-fee'].every(id => document.getElementById('temp-wallet').contains(document.getElementById(id)))"));
+      ok("page tells people the wallet asks to approve each block won",
+        /approve each block you win/.test(await p.ev("document.getElementById('step-wallet').textContent")));
+      ok("start asks to connect a wallet first", /Connect a wallet in Step 1/.test(await p.ev("document.getElementById('start-reason').textContent")));
+      await p.close();
+    }
+    {
+      const p = await openPage({ walletMock: { pubkeys: PUBKEYS, wallets: [phantom()] } });
+      ok("wallet registered through wallet-standard:app-ready is listed", JSON.stringify(await buttons(p)) === JSON.stringify(["Connect Mock Phantom"]));
+      ok("help hidden once a usable wallet is found", (await p.ev("document.getElementById('wallet-help').hidden")) === true);
+      await p.close();
+    }
+    {
+      const p = await openPage({ walletMock: { pubkeys: PUBKEYS, mode: "late", wallets: [phantom({ name: "Mock Solflare" })] } });
+      await sleep(400);
+      ok("wallet registered later through wallet-standard:register-wallet is listed", JSON.stringify(await buttons(p)) === JSON.stringify(["Connect Mock Solflare"]));
+      await p.close();
+    }
+    {
+      const p = await openPage({ walletMock: { pubkeys: PUBKEYS, wallets: [
+        { name: "Mainnet Only", chains: ["solana:mainnet"], seed: 2 },
+        { name: "No Sign", chains: DEV, seed: 2, },
+      ] } });
+      // "No Sign" still has signTransaction in this mock; check the devnet filter here.
+      const list = await p.ev("document.getElementById('wallet-list').textContent");
+      ok("wallet without solana:devnet is not offered", !(await buttons(p)).includes("Connect Mainnet Only"));
+      ok("wallet without solana:devnet is explained in text", /\[NOT AVAILABLE\] Mainnet Only was found but does not support Solana devnet/.test(list));
+      await p.close();
+    }
+    {
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }));
+      await clickConnect(p, "Mock Phantom");
+      ok("connect calls standard:connect", (await p.ev("window.__wallet.connectCalls")) === 1);
+      ok("connected panel shown with [CONNECTED] text", (await p.ev("document.getElementById('wallet-connected').hidden")) === false
+        && (await p.ev("document.getElementById('wallet-state').textContent")) === "[CONNECTED]");
+      ok("connected address shown", (await p.ev("document.getElementById('wallet-addr').textContent")) === ADDR1);
+      ok("rewards go to the connected address by default", (await p.ev("document.getElementById('wallet-reward').textContent")) === ADDR1);
+      ok("connected wallet devnet SOL shown", (await p.ev("document.getElementById('wallet-sol').textContent")) === "2.000000 SOL");
+      ok("mode note says connected wallet", /Mode: connected wallet \(Mock Phantom/.test(await p.ev("document.getElementById('mode-note').textContent")));
+      ok("start enabled once connected and funded", (await p.ev("document.getElementById('btn-start').disabled")) === false);
+
+      await p.ev("window.__rpcCalls.length = 0; document.getElementById('btn-start').click()");
+      const asked = await waitFor(p, "window.__wallet.signRequests.length > 0");
+      ok("winning guess asks the connected wallet to sign", asked);
+      ok("hashing paused while waiting for approval", /\[PAUSED — WAITING FOR WALLET APPROVAL\]/.test(await p.ev("document.getElementById('status-badge').textContent"))
+        || /SUBMITTING|IDLE|MINING/.test(await p.ev("document.getElementById('status-badge').textContent")));
+      const reqs = await p.ev("window.__wallet.signRequests");
+      const req = reqs[0];
+      ok("sign request uses chain solana:devnet", req.chain === "solana:devnet");
+      ok("sign request account is the connected wallet", req.address === ADDR1);
+      const tx = Uint8Array.from(req.tx);
+      const parts = S.splitTransaction(tx);
+      ok("wallet is asked to sign an unsigned transaction (empty signature slot)", parts.signatures.length === 1 && parts.signatures[0].every((b) => b === 0));
+      const msg = Buffer.from(parts.message);
+      const nKeys = msg[3];
+      const keys = [];
+      for (let i = 0; i < nKeys; i++) keys.push(S.b58encode(msg.subarray(4 + 32 * i, 4 + 32 * (i + 1))));
+      ok("fee payer (account 0) is the connected wallet", keys[0] === ADDR1);
+      ok("message needs exactly one signature", msg[0] === 1);
+      const ata = S.associatedTokenAddress(ADDR1, MINT).addressStr;
+      for (const k of [ADDR1, CONFIG, MINT, ata, PROGRAM]) ok("transaction includes " + k.slice(0, 6) + "…", keys.includes(k));
+      let o = 4 + 32 * nKeys + 32;
+      const nIx = msg[o]; o += 1;
+      ok("transaction has exactly one instruction", nIx === 1);
+      const progIdx = msg[o]; o += 1;
+      const nAcc = msg[o]; o += 1;
+      const accIdx = Array.from(msg.subarray(o, o + nAcc)); o += nAcc;
+      const dLen = msg[o]; o += 1;
+      const data = msg.subarray(o, o + dLen);
+      ok("instruction program is the $SUMO program", keys[progIdx] === PROGRAM);
+      ok("mine_to discriminator", Buffer.from(data.subarray(0, 8)).equals(Buffer.from([190, 115, 82, 206, 226, 21, 147, 187])));
+      ok("mine_to data is discriminator + 32-byte challenge + 8-byte guess #", dLen === 48);
+      const expectAccounts = [ADDR1, ADDR1, CONFIG, MINT, ata, S.TOKEN_PROGRAM, S.ATA_PROGRAM, S.SYSTEM_PROGRAM];
+      ok("mine_to account order: miner/fee payer, payout, config, mint, payout ATA, token, ATA, system",
+        nAcc === 8 && JSON.stringify(accIdx.map((i) => keys[i])) === JSON.stringify(expectAccounts));
+      const done = await waitFor(p, "(window.__logHistory || []).some(t => /Block confirmed/.test(t))");
+      const l = await logs(p);
+      ok("wallet-signed win is sent and confirmed", done);
+      const rc = await calls(p);
+      const sends = rc.filter((c) => c.method === "sendTransaction");
+      ok("win sent with sendTransaction", sends.length >= 1);
+      ok("every RPC call went to the devnet RPC", rc.length > 0 && rc.every((c) => c.url === "https://api.devnet.solana.com"));
+      ok("devnet genesis checked before submitting the win", rc.some((c) => c.method === "getGenesisHash"));
+      const sentTx = S.splitTransaction(S.b64decode(sends[0].params[0]));
+      ok("sent transaction carries the wallet's signature", !sentTx.signatures[0].every((b) => b === 0));
+      ok("sent transaction message is the one the wallet was asked to sign", Buffer.from(sentTx.message).equals(msg));
+      ok("wallet signature verifies for the connected wallet", await S.verify(sentTx.message, sentTx.signatures[0], S.b58decode(ADDR1)));
+      ok("send waited for confirmation", rc.some((c) => c.method === "getSignatureStatuses"));
+      ok("log says guess #", /Winning guess #\d+ found/.test(l));
+      const carried = await waitFor(p, "window.__wallet.signRequests.length >= 2 && document.getElementById('btn-stop').disabled === false", 10000);
+      ok("mining carries on after a confirmed block (next win asks for approval again)", carried);
+      await p.ev("document.getElementById('btn-stop').click()");
+      await sleep(300);
+
+      // account change through standard:events
+      await p.ev("window.__walletObj['Mock Phantom'].__emit({ accounts: [window.__walletObj['Mock Phantom'].__account(2)] })");
+      await sleep(400);
+      ok("account change switches the connected address", (await p.ev("document.getElementById('wallet-addr').textContent")) === ADDR2);
+      ok("account change logged", /Wallet account changed/.test(await logs(p)));
+      // account change to nothing = disconnected
+      await p.ev("window.__walletObj['Mock Phantom'].__emit({ accounts: [] })");
+      await sleep(400);
+      ok("empty accounts change disconnects", (await p.ev("document.getElementById('wallet-connected').hidden")) === true);
+      await p.close();
+    }
+    {
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, sign: "reject", wallets: [phantom()] }));
+      await clickConnect(p, "Mock Phantom");
+      await p.ev("document.getElementById('btn-start').click()");
+      const rejected = await waitFor(p, "(window.__logHistory || []).some(t => /rejected the approval/.test(t))");
+      ok("rejected approval is logged plainly", rejected && /Carrying on mining/.test(await logs(p)));
+      ok("nothing sent after a rejection", !(await calls(p)).some((c) => c.method === "sendTransaction"));
+      const again = await waitFor(p, "window.__wallet.signRequests.length >= 2", 10000);
+      ok("mining carries on after a rejection (next win asks again)", again);
+      await p.ev("document.getElementById('btn-stop').click()");
+      await p.close();
+    }
+    {
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { simErr: { InstructionError: [0, { Custom: 6002 }] } }));
+      await clickConnect(p, "Mock Phantom");
+      await p.ev("document.getElementById('btn-start').click()");
+      const stale = await waitFor(p, "(window.__logHistory || []).some(t => /is stale/.test(t))");
+      ok("stale win (program rejected it) is logged plainly", stale && /Carrying on mining/.test(await logs(p)));
+      ok("stale win never asks the wallet to approve", (await p.ev("window.__wallet.signRequests.length")) === 0);
+      ok("stale win sends nothing", !(await calls(p)).some((c) => c.method === "sendTransaction"));
+      await sleep(1500);
+      ok("mining carries on after a stale win", (await p.ev("document.getElementById('btn-stop').disabled")) === false);
+      await p.ev("document.getElementById('btn-stop').click()");
+      await p.close();
+    }
+    {
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, sign: "tamper", wallets: [phantom()] }));
+      await clickConnect(p, "Mock Phantom");
+      await p.ev("document.getElementById('btn-start').click()");
+      const bad = await waitFor(p, "(window.__logHistory || []).some(t => /wallet changed the transaction/.test(t))");
+      ok("wallet that changes the transaction is refused", bad);
+      ok("changed transaction is not sent", !(await calls(p)).some((c) => c.method === "sendTransaction"));
+      await p.ev("document.getElementById('btn-stop').click()");
+      await p.close();
+    }
+    {
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, sign: "unsigned", wallets: [phantom()] }));
+      await clickConnect(p, "Mock Phantom");
+      await p.ev("document.getElementById('btn-start').click()");
+      const bad = await waitFor(p, "(window.__logHistory || []).some(t => /did not sign the transaction/.test(t))");
+      ok("wallet that returns an unsigned transaction is refused", bad);
+      ok("unsigned transaction is not sent", !(await calls(p)).some((c) => c.method === "sendTransaction"));
+      await p.ev("document.getElementById('btn-stop').click()");
+      await p.close();
+    }
+    {
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { feeLamports: 1000 }));
+      await clickConnect(p, "Mock Phantom");
+      ok("low connected balance disables Start", (await p.ev("document.getElementById('btn-start').disabled")) === true);
+      ok("low connected balance explains and points to the faucet", /needs a little devnet SOL/.test(await p.ev("document.getElementById('start-reason').textContent"))
+        && (await p.ev("document.getElementById('wallet-low').hidden")) === false);
+      await p.ev("document.getElementById('btn-start').disabled = false; window.__rpcCalls.length = 0; document.getElementById('btn-start').click()");
+      await sleep(800);
+      ok("start re-checks the connected balance and does not mine when too low", /Mining not started: the connected wallet has/.test(await logs(p))
+        && (await p.ev("document.getElementById('btn-stop').disabled")) === true);
+      await p.ev("document.getElementById('btn-wallet-faucet').click()");
+      const opened = await p.ev("window.__opened");
+      ok("connected-wallet faucet opens with noopener,noreferrer", opened.length === 1 && /faucet\.solana\.com/.test(opened[0].url) && /noopener/.test(opened[0].features) && /noreferrer/.test(opened[0].features));
+      await p.close();
+    }
+    {
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }));
+      await clickConnect(p, "Mock Phantom");
+      await p.ev("document.getElementById('btn-start').click()");
+      await waitFor(p, "window.__wallet.signRequests.length > 0");
+      await p.ev("document.getElementById('btn-wallet-disconnect').click()");
+      await sleep(500);
+      ok("disconnect calls standard:disconnect", (await p.ev("window.__wallet.disconnectCalls")) === 1);
+      ok("disconnect hides the connected panel", (await p.ev("document.getElementById('wallet-connected').hidden")) === true);
+      ok("disconnect stops mining", (await p.ev("document.getElementById('btn-stop').disabled")) === true);
+      ok("disconnect logged", /Disconnected Mock Phantom/.test(await logs(p)));
+      await p.close();
+    }
+    {
+      // Connected mode must still refuse a non-devnet RPC.
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { storage: { "sumo.mine.rpc": "https://rpc.example.com/x" }, devnetHash: MAINNET }));
+      await clickConnect(p, "Mock Phantom");
+      await p.ev("document.getElementById('btn-start').disabled = false; document.getElementById('btn-start').click()");
+      await sleep(600);
+      ok("connected-wallet mining blocked when RPC is not devnet", /Mining blocked: .*not Solana devnet/.test(await logs(p)));
+      ok("no wallet approval requested on non-devnet RPC", (await p.ev("window.__wallet.signRequests.length")) === 0);
+      await p.close();
+    }
+    {
+      // Single-flight: hold the wallet approval open while every thread would otherwise keep finding wins.
+      {
+        const p = await openPage(miningCfg({ pubkeys: PUBKEYS, sign: "hold", wallets: [phantom()] }));
+        await clickConnect(p, "Mock Phantom");
+        await p.ev("document.getElementById('thread-range').value = document.getElementById('thread-range').max; document.getElementById('btn-start').click()");
+        const asked = await waitFor(p, "window.__wallet.signRequests.length > 0");
+        ok("held approval: first win asks the wallet once", asked);
+        await sleep(2500);
+        ok("held approval: only one approval request while it is open", (await p.ev("window.__wallet.signRequests.length")) === 1);
+        ok("held approval: only one 'found' line while it is open", (await countLog(p, "/Winning guess #\\d+ found/")) === 1);
+        ok("held approval: status says waiting for wallet approval", (await p.ev("document.getElementById('status-badge').textContent")) === "[PAUSED — WAITING FOR WALLET APPROVAL]");
+        ok("held approval: nothing sent before approval", !(await calls(p)).some((c) => c.method === "sendTransaction"));
+        await p.ev("window.__wallet.held.splice(0).forEach(r => r())");
+        const sent = await waitFor(p, "window.__rpcCalls.some(c => c.method === 'sendTransaction')");
+        ok("held approval: released approval is sent", sent);
+        await sleep(300);
+        ok("held approval: exactly one send for the one win", (await calls(p)).filter((c) => c.method === "sendTransaction").length === 1);
+        await p.ev("document.getElementById('btn-stop').click()");
+        await p.close();
+      }
+      // Single-flight in temporary-wallet mode: several threads at easiest difficulty, exactly one submission.
+      {
+        const p = await openPage(miningCfg(undefined, { storage: { "sumo.mine.payout": GOOD_PAYOUT } }));
+        await p.ev("document.getElementById('thread-range').value = document.getElementById('thread-range').max; document.getElementById('btn-start').click()");
+        const sent = await waitFor(p, "window.__rpcCalls.some(c => c.method === 'sendTransaction')");
+        ok("temporary-wallet mode submits a win", sent);
+        await sleep(2500);
+        ok("temporary-wallet mode sends exactly one win when several threads win at once", (await calls(p)).filter((c) => c.method === "sendTransaction").length === 1);
+        ok("temporary-wallet mode logs exactly one 'found' line", (await countLog(p, "/Winning guess #\\d+ found/")) === 1);
+        await p.close();
+      }
+      // A saved temporary-wallet payout does not override the connected wallet, and the temp flow still works when disconnected.
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { storage: { "sumo.mine.payout": GOOD_PAYOUT } }));
+      ok("with a saved payout and no connection, mode is the temporary wallet", /temporary browser wallet/.test(await p.ev("document.getElementById('mode-note').textContent")));
+      await clickConnect(p, "Mock Phantom");
+      ok("connecting switches to connected-wallet mode", /Mode: connected wallet/.test(await p.ev("document.getElementById('mode-note').textContent")));
+      await p.close();
+    }
+
   } finally {
     try { ws.close(); } catch (_) {}
     proc.kill("SIGKILL");
