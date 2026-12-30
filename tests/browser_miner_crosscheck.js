@@ -113,7 +113,7 @@ function fromHex(h) { return Uint8Array.from(Buffer.from(h, "hex")); }
   console.log("OK verifyDevnetRpc accepts devnet genesis and rejects mainnet/testnet/missing/error");
 
   const mineJs = fs.readFileSync(path.join(MINE, "mine.js"), "utf8");
-  const html = fs.readFileSync(path.join(MINE, "index.html"), "utf8");
+  const html = fs.readFileSync(path.join(ROOT, "docs", "index.html"), "utf8");
   const bare = mineJs.split("\n").filter((l) => /localStorage\.(get|set|remove)Item/.test(l) && !/window\.localStorage\./.test(l));
   if (bare.length) throw new Error("unwrapped localStorage: " + bare.join(" | "));
   for (const h of ["storageGet", "storageSet", "storageRemove"]) {
@@ -209,7 +209,7 @@ function fromHex(h) { return Uint8Array.from(Buffer.from(h, "hex")); }
     console.log("OK solders signed reference equals the stored vector tx");
   }
 
-  if (!/href="\.\.\/app\.css"/.test(html) || !/class="app"/.test(html) || !/id="mine-title"/.test(html) || !/id="btn-settings"/.test(html)) {
+  if (!/href="app\.css"/.test(html) || !/class="app"/.test(html) || !/id="mine-title"/.test(html) || !/id="btn-settings"/.test(html) || /noindex/i.test(html)) {
     throw new Error("option B app shell");
   }
   console.log("OK mine page uses the Option B app shell layout");

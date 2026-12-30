@@ -1,6 +1,14 @@
 /* Sumo Frog — Devnet Browser Miner (main thread). Local static files only. */
 (function () {
   "use strict";
+  const WORKER_URL = (function () {
+    try {
+      const base = (document.currentScript && document.currentScript.src) || window.location.href;
+      return new URL("worker.js", base).href;
+    } catch (_) {
+      return "mine/worker.js";
+    }
+  })();
   const S = (typeof SumoSolana !== "undefined") ? SumoSolana : null;
   if (!S) throw new Error("solana.js failed to load");
 
@@ -153,10 +161,10 @@
   }
 
   function fmtSol(lamports) {
-    return (Number(lamports) / UNIT).toFixed(6);
+    return (Number(lamports) / UNIT).toFixed(6).replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1");
   }
   function fmtSumo(amount) {
-    return (Number(amount) / UNIT).toFixed(4);
+    return (Number(amount) / UNIT).toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1");
   }
   function fmtRate(r) {
     if (r >= 1e6) return (r / 1e6).toFixed(2) + " MH/s";
@@ -409,7 +417,7 @@
     log("MINE", (activeMode() === "wallet" ? "Connected-wallet mode. " : "Temporary browser wallet mode. ") + "Started with " + n + " thread" + (n === 1 ? "" : "s") + ". Block #" + chain.blocksMined + ", difficulty " + chain.difficultyBits.toFixed(1) + " bits.");
 
     for (let i = 0; i < n; i++) {
-      const w = new Worker("worker.js");
+      const w = new Worker(WORKER_URL);
       w.onmessage = (ev) => { if (generation === workerGeneration) onWorkerMessage(ev); };
       w.onerror = (e) => log("ERROR", "Worker error: " + (e.message || "unknown"));
       w.postMessage({
@@ -972,8 +980,7 @@
 
   function showModeNote() {
     const m = activeMode();
-    if (m === "wallet") el.modeNote.textContent = "Connected to " + String(conn.wallet.name || "wallet") + " (" + shortAddr(conn.address) + "). Your wallet asks you to approve each block you win.";
-    else if (m === "temp") el.modeNote.textContent = "Using temporary browser wallet (Settings). Rewards go to your saved payout address.";
+    if (m === "temp") el.modeNote.textContent = "Using temporary browser wallet (Settings). Rewards go to your saved payout address.";
     else el.modeNote.textContent = "Your wallet asks you to approve each block you win.";
   }
 

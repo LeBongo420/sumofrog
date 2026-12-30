@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate docs/mine/index.html (Option B light-with-blue app layout) and refresh docs/app.css."""
+"""Generate docs/index.html (front-page devnet browser miner) and docs/mine/index.html (redirect), plus docs/app.css."""
 import os
 import sys
 
@@ -7,14 +7,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_site as b
 
-GITHUB = b.GITHUB
-
 MINE_CSS = """
 /* Mining stage & card */
 .stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px 20px 40px}
 .card{width:460px;max-width:100%;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px 16px 16px}
 .card-head{display:flex;align-items:center;justify-content:space-between;padding:2px 6px 14px}
-h1{margin:0;font-size:20px;font-weight:650;letter-spacing:-.015em;color:var(--fg)}
+.card-head h1{margin:0;font-size:20px;font-weight:650;letter-spacing:-.015em;color:var(--fg)}
 .icon-btn{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--fg);display:grid;place-items:center;transition:background .12s,border-color .12s}
 .icon-btn:hover{background:var(--panel);border-color:#b8c3d4}
 .panel{background:var(--panel);border:1px solid var(--panel-line);border-radius:14px;padding:16px 18px 14px}
@@ -135,54 +133,10 @@ h1{margin:0;font-size:20px;font-weight:650;letter-spacing:-.015em;color:var(--fg
 }
 """
 
-SVG_MINE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5a4 4 0 0 0-5 5L4 15v5h5l5.5-5.5a4 4 0 0 0 5-5l-2.6 2.6-2.5-.5-.5-2.5z"/></svg>'
-SVG_STATS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>'
-SVG_GUIDE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5"/><path d="M8 7.5h8M8 11h6"/></svg>'
-SVG_PAPER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>'
-SVG_GH = '<svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2.1c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.18-3.1-.12-.29-.51-1.46.11-3.05 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 5.74 0c2.19-1.49 3.15-1.18 3.15-1.18.62 1.59.23 2.76.11 3.05.74.81 1.18 1.84 1.18 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>'
 SVG_GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'
 SVG_WALLET = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H18v3"/><path d="M3 7.5V17a2 2 0 0 0 2 2h15V8H5.5"/><circle cx="16.5" cy="13.5" r="1.2"/></svg>'
 
-html = f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
-<title>Mine $SUMO · Sumo Frog</title>
-<link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png">
-<link rel="icon" type="image/png" sizes="16x16" href="../favicon-16.png">
-<link rel="apple-touch-icon" href="../apple-touch-icon.png">
-<link rel="stylesheet" href="../app.css">
-<style>{MINE_CSS}</style>
-</head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="app">
-  <aside class="side">
-    <a class="brand" href="../index.html"><img src="../sumo_logo.png" alt="$SUMO logo" width="32" height="32"><span>Sumo Frog</span></a>
-    <nav aria-label="Main">
-      <div class="group">
-        <a class="item active" href="./" aria-current="page">{SVG_MINE}<span>Mine</span></a>
-        <a class="item" href="../stats/index.html">{SVG_STATS}<span>Stats</span></a>
-      </div>
-      <div class="group">
-        <a class="item" href="../mining-guide.html">{SVG_GUIDE}<span>Guide</span></a>
-        <a class="item" href="../whitepaper.html">{SVG_PAPER}<span>Whitepaper</span></a>
-        <a class="item" href="{GITHUB}" target="_blank" rel="noopener noreferrer">{SVG_GH}<span>GitHub</span></a>
-      </div>
-    </nav>
-    <p class="notice" role="note"><strong>Devnet</strong><span>Test $SUMO has no monetary value.</span></p>
-    <p class="side-credit">Author: lebongo420 · Coin logo by Pixy</p>
-  </aside>
-
-  <div class="main">
-    <header class="top">
-      <a class="brand mobile-brand" href="../index.html"><img src="../sumo_logo.png" alt="$SUMO logo" width="30" height="30"><span>Sumo Frog</span></a>
-      <span id="wallet-header-slot" class="wallet-header-slot"></span>
-    </header>
-
-    <main class="stage" id="main">
+MAIN_HTML = f"""<main class="stage" id="main">
       <section class="card" id="step-wallet" aria-labelledby="mine-title">
         <div class="card-head">
           <h1 id="mine-title">Mine</h1>
@@ -274,19 +228,9 @@ html = f"""<!doctype html>
 
       <p class="notice mobile-notice" role="note"><strong>Devnet</strong> Test $SUMO has no monetary value.</p>
       <p class="mobile-credit">Author: lebongo420 · Coin logo by Pixy</p>
-    </main>
+    </main>"""
 
-    <nav class="bottom" aria-label="Main">
-      <a class="bitem active" href="./" aria-current="page">{SVG_MINE}<span>Mine</span></a>
-      <a class="bitem" href="../stats/index.html">{SVG_STATS}<span>Stats</span></a>
-      <a class="bitem" href="../mining-guide.html">{SVG_GUIDE}<span>Guide</span></a>
-      <a class="bitem" href="../whitepaper.html">{SVG_PAPER}<span>Whitepaper</span></a>
-      <a class="bitem" href="{GITHUB}" target="_blank" rel="noopener noreferrer">{SVG_GH}<span>GitHub</span></a>
-    </nav>
-  </div>
-</div>
-
-<div class="settings-backdrop" id="settings-backdrop" hidden>
+SETTINGS_MODAL = """<div class="settings-backdrop" id="settings-backdrop" hidden>
   <div class="settings-dialog" id="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
     <div class="settings-head">
       <h2 class="settings-title" id="settings-title">Settings</h2>
@@ -378,18 +322,53 @@ html = f"""<!doctype html>
     </div>
   </div>
 </div>
+"""
 
-<script src="../stats/sumo_config.js"></script>
-<script src="sha256.js"></script>
-<script src="solana.js"></script>
-<script src="wallet-connect.js"></script>
-<script src="mine.js"></script>
+MINE_SCRIPTS = """<script src="stats/sumo_config.js"></script>
+<script src="mine/sha256.js"></script>
+<script src="mine/solana.js"></script>
+<script src="mine/wallet-connect.js"></script>
+<script src="mine/mine.js"></script>
+"""
+
+REDIRECT_HTML = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mine $SUMO · Sumo Frog</title>
+<meta http-equiv="refresh" content="0; url=../">
+<link rel="stylesheet" href="../app.css">
+<script>location.replace("../" + location.search + location.hash);</script>
+</head>
+<body>
+<main class="page-wrap">
+  <div class="doc-card">
+    <p>The Sumo Frog browser miner now lives on the front page.</p>
+    <p><a class="dl-btn" href="../">Open Sumo Frog Miner</a></p>
+  </div>
+</main>
 </body>
 </html>
 """
 
 b.write_app_css()
-out = os.path.join(ROOT, "docs", "mine", "index.html")
-os.makedirs(os.path.dirname(out), exist_ok=True)
-open(out, "w", encoding="utf-8").write(html)
-print("wrote", out, "bytes", len(html))
+front_html = b.app_shell(
+    "Mine $SUMO · Sumo Frog",
+    "mine",
+    MAIN_HTML,
+    prefix="",
+    stats_href="stats/",
+    extra_head=f"<style>{MINE_CSS}</style>\n",
+    extra_body=SETTINGS_MODAL,
+    extra_scripts=MINE_SCRIPTS,
+    include_wallet_page=False,
+)
+front_out = os.path.join(ROOT, "docs", "index.html")
+open(front_out, "w", encoding="utf-8").write(front_html)
+print("wrote", front_out, "bytes", len(front_html))
+
+redir_out = os.path.join(ROOT, "docs", "mine", "index.html")
+os.makedirs(os.path.dirname(redir_out), exist_ok=True)
+open(redir_out, "w", encoding="utf-8").write(REDIRECT_HTML)
+print("wrote", redir_out, "bytes", len(REDIRECT_HTML))

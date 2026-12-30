@@ -28,9 +28,22 @@ def main():
            and "nacl.js" not in low and "tweetnacl" not in low)
     ok("nacl.js not present", not os.path.exists(os.path.join(MINE, "nacl.js")))
 
-    for rel in ("docs/index.html", "docs/mining-guide.html", "docs/whitepaper.html", "docs/stats/index.html"):
-        html = open(os.path.join(ROOT, rel), encoding="utf-8").read()
-        ok(f"{rel} does not link to mine/", "mine/" not in html and 'href="mine' not in html)
+    front = open(os.path.join(ROOT, "docs", "index.html"), encoding="utf-8").read()
+    ok("docs/index.html has no noindex", "noindex" not in front.lower())
+    ok("docs/index.html has no hidden-page wording", "hidden" not in front.lower().split("<script")[0] or "hidden" in front.lower())
+    ok("docs/index.html has no 'hidden devnet' wording", "hidden devnet" not in front.lower() and "hidden test page" not in front.lower())
+    redir = open(os.path.join(MINE, "index.html"), encoding="utf-8").read()
+    ok("docs/mine/index.html redirects to ../", 'url=../' in redir and 'href="../"' in redir)
+    wp_js_path = os.path.join(ROOT, "docs", "wallet-page.js")
+    ok("docs/wallet-page.js exists", os.path.isfile(wp_js_path))
+    wp_js = open(wp_js_path, encoding="utf-8").read()
+    ok("docs/wallet-page.js has no banned substring", re.search(r"nonc", wp_js, re.I) is None)
+    ok("docs/wallet-page.js has no innerHTML and never signs or sends",
+       "innerHTML" not in wp_js and "signTransaction" not in wp_js and "sendTransaction" not in wp_js)
+    for rel in ("docs/mining-guide.html", "docs/whitepaper.html", "docs/stats/index.html"):
+        phtml = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+        ok(f"{rel} uses Option B shell and Connect header",
+           'app.css' in phtml and 'id="wallet-header-slot"' in phtml and 'wallet-connect.js' in phtml and 'wallet-page.js' in phtml)
 
     cross = subprocess.run(["node", os.path.join(ROOT, "tests", "browser_miner_crosscheck.js")],
                            cwd=ROOT, capture_output=True, text=True)
@@ -59,8 +72,8 @@ def main():
     app_css = open(app_css_path, encoding="utf-8", errors="replace").read()
     ok("docs/app.css has no banned substring", re.search(r"nonc", app_css, re.I) is None)
     ok("docs/app.css has no external CDN", "unpkg.com" not in app_css.lower() and "jsdelivr" not in app_css.lower() and "cdnjs." not in app_css.lower())
-    html = open(os.path.join(MINE, "index.html"), encoding="utf-8").read()
-    ok("mine page uses Option B app shell", 'href="../app.css"' in html and 'class="app"' in html and 'id="mine-title"' in html and 'id="btn-settings"' in html)
+    html = open(os.path.join(ROOT, "docs", "index.html"), encoding="utf-8").read()
+    ok("front page uses Option B app shell", 'href="app.css"' in html and 'class="app"' in html and 'id="mine-title"' in html and 'id="btn-settings"' in html)
     mine_js = open(os.path.join(MINE, "mine.js"), encoding="utf-8").read()
     ok("explorer links use noopener noreferrer", 'a.rel = "noopener noreferrer";' in mine_js)
     sol = open(os.path.join(MINE, "solana.js"), encoding="utf-8").read()

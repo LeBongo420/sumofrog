@@ -170,7 +170,7 @@ async function main() {
     const base = { devnetHash: DEVNET, mainnetHash: MAINNET, feeLamports: 0 };
     await s("Page.addScriptToEvaluateOnNewDocument", { source: mockScript(Object.assign(base, cfg || {})) });
     if (cfg && cfg.walletMock) await s("Page.addScriptToEvaluateOnNewDocument", { source: walletMockScript(cfg.walletMock) });
-    await s("Page.navigate", { url: "http://127.0.0.1:" + port + "/mine/" });
+    await s("Page.navigate", { url: "http://127.0.0.1:" + port + (cfg.path || "/") });
     const ev = async (expr) => {
       const r = await s("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error("eval failed: " + JSON.stringify((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text));
@@ -209,12 +209,12 @@ async function main() {
       await p.ev("document.getElementById('temp-wallet').open = true; document.getElementById('temp-wallet').dispatchEvent(new Event('toggle'))");
       await sleep(500);
       const fee = await p.ev("document.getElementById('fee-sol').textContent + '|' + document.getElementById('fee-sol').dataset.lamports");
-      ok("fee wallet SOL shown with no payout saved (" + fee + ")", fee === "1.500000 SOL|1500000000");
+      ok("fee wallet SOL shown with no payout saved (" + fee + ")", fee === "1.5 SOL|1500000000");
       ok("fee balance fetched with no payout saved", (await calls(p)).some((c) => c.method === "getBalance"));
       await p.ev("document.getElementById('btn-forget').click()");
       await sleep(400);
       const d = await p.ev("window.__dialogs");
-      ok("forget warns about leftover SOL with no payout saved", d.length === 1 && /1\.500000 SOL/.test(d[0].msg) && /may be lost/.test(d[0].msg));
+      ok("forget warns about leftover SOL with no payout saved", d.length === 1 && /1\.5 SOL/.test(d[0].msg) && /may be lost/.test(d[0].msg));
       await p.close();
     }
     {
@@ -465,8 +465,8 @@ async function main() {
         && (await p.ev("document.getElementById('wallet-state').textContent")) === "[CONNECTED]");
       ok("connected address shown", (await p.ev("document.getElementById('wallet-addr').textContent")) === ADDR1);
       ok("rewards go to the connected address by default", (await p.ev("document.getElementById('wallet-reward').textContent")) === ADDR1);
-      ok("connected wallet devnet SOL shown", (await p.ev("document.getElementById('wallet-sol').textContent")) === "2.000000 SOL");
-      ok("mode note says connected wallet", /Connected to Mock Phantom/.test(await p.ev("document.getElementById('mode-note').textContent")));
+      ok("connected wallet devnet SOL shown", (await p.ev("document.getElementById('wallet-sol').textContent")) === "2 SOL");
+      ok("wallet summary shows connected wallet", /Mock Phantom/.test(await p.ev("document.getElementById('wallet-summary').textContent")));
       ok("block reward computed live from chain state", (await p.ev("document.getElementById('block-reward').textContent")) === "1 SUMO");
       ok("start enabled once connected and funded", (await p.ev("document.getElementById('btn-start').disabled")) === false);
 
@@ -652,7 +652,7 @@ async function main() {
       const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { storage: { "sumo.mine.payout": GOOD_PAYOUT } }));
       ok("with a saved payout and no connection, mode is the temporary wallet", /temporary browser wallet/.test(await p.ev("document.getElementById('mode-note').textContent")));
       await clickConnect(p, "Mock Phantom");
-      ok("connecting switches to connected-wallet mode", /Connected to Mock Phantom/.test(await p.ev("document.getElementById('mode-note').textContent")));
+      ok("connecting switches to connected-wallet mode", /Mock Phantom/.test(await p.ev("document.getElementById('wallet-summary').textContent")));
       await p.close();
     }
 
@@ -1649,6 +1649,57 @@ async function main() {
           (await p.ev("document.activeElement && document.activeElement.id")) === "btn-connect-header");
         await p.close();
       }
+    }
+
+
+    // ---------------- Stage 2: /mine/ redirect, trimmed balances, cross-page Connect ----------------
+    {
+      const p = await openPage({ path: "/mine/" });
+      ok("stage2: /mine/ redirects to front page", await waitFor(p, "location.pathname === '/' && !!document.getElementById('mine-title')", 5000));
+      await p.close();
+    }
+    {
+      const wcfg = { pubkeys: PUBKEYS, wallets: [phantom()] };
+      const p1 = await openPage({ walletMock: wcfg, feeLamports: 1480000000 });
+      await openChooser(p1);
+      await p1.ev("document.querySelector('#wallet-chooser-list button.wc-row-main').click()");
+      ok("stage2: connected on front page", await waitFor(p1, "!document.getElementById('wallet-connected').hidden", 5000));
+      const addr = await p1.ev("document.getElementById('wallet-addr').textContent");
+      const last = await p1.ev("localStorage.getItem('sumo.wallet.lastUsed')");
+      ok("stage2: wallet summary trims trailing zeros (1.48 SOL)", /1\.48 SOL/.test(await p1.ev("document.getElementById('wallet-summary').textContent")));
+      await p1.close();
+
+      const openDoc = async (docPath, storage) => {
+        const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+        const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+        const s = (m, params) => cdp.send(m, params, sessionId);
+        await s("Page.enable");
+        await s("Runtime.enable");
+        await s("Page.addScriptToEvaluateOnNewDocument", { source: mockScript({ storage: storage || {} }) + "\n" + walletMockScript(wcfg) });
+        await s("Page.navigate", { url: "http://127.0.0.1:" + port + docPath });
+        await sleep(600);
+        const ev = async (expr) => {
+          const r = await s("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
+          if (r.exceptionDetails) throw new Error("eval failed: " + r.exceptionDetails.text);
+          return r.result.value;
+        };
+        return { ev, close: () => cdp.send("Target.closeTarget", { targetId }) };
+      };
+      const shortA = addr.slice(0, 4) + "\u2026" + addr.slice(-4);
+      const pg = await openDoc("/mining-guide.html", { "sumo.wallet.lastUsed": last });
+      ok("stage2: Guide silently reconnects wallet", await waitFor(pg, "document.getElementById('btn-connect-header').textContent === " + JSON.stringify(shortA), 5000));
+      await pg.ev("document.getElementById('btn-connect-header').click(); document.getElementById('btn-wallet-menu-disconnect').click()");
+      ok("stage2: Disconnect on Guide resets header and sets noAutoReconnect",
+        await waitFor(pg, "document.getElementById('btn-connect-header').textContent === 'Connect' && localStorage.getItem('sumo.wallet.noAutoReconnect') === '1'", 3000));
+      await pg.close();
+
+      const ps = await openDoc("/stats/", { "sumo.wallet.lastUsed": last, "sumo.wallet.noAutoReconnect": "1" });
+      ok("stage2: Stats respects Disconnect from Guide", (await ps.ev("document.getElementById('btn-connect-header').textContent")) === "Connect");
+      await ps.close();
+
+      const pw = await openDoc("/whitepaper.html", { "sumo.wallet.lastUsed": last });
+      ok("stage2: Whitepaper silently reconnects when not disconnected", await waitFor(pw, "document.getElementById('btn-connect-header').textContent === " + JSON.stringify(shortA), 5000));
+      await pw.close();
     }
 
   } finally {
