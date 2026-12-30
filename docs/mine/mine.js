@@ -53,8 +53,6 @@
     btnBench: $("btn-bench"),
     benchResult: $("bench-result"),
     advanced: $("advanced"),
-    walletList: $("wallet-list"),
-    walletHelp: $("wallet-help"),
     walletError: $("wallet-error"),
     walletDisconnected: $("wallet-disconnected"),
     walletConnected: $("wallet-connected"),
@@ -65,7 +63,6 @@
     walletSol: $("wallet-sol"),
     walletSumo: $("wallet-sumo"),
     walletLow: $("wallet-low"),
-    btnWalletDetect: $("btn-wallet-detect"),
     btnWalletFaucet: $("btn-wallet-faucet"),
     btnWalletRefresh: $("btn-wallet-refresh"),
     btnWalletDisconnect: $("btn-wallet-disconnect"),
@@ -645,9 +642,11 @@
   // The connected wallet is the fee payer and signs each winning mine_to transaction itself.
   // ======================================================================
   const DEVNET_CHAIN = "solana:devnet";
-  const detectedWallets = [];
   let conn = null; // { wallet, account, address, off }
   let connecting = false;
+  let silentConnecting = false;
+  let connectSeq = 0;
+  let feeReady = Promise.resolve();
   let sessionActive = false; // true from Start until Stop (covers the pause while a wallet approval is open)
   let pausedForApproval = false;
   let walletLamports = null;
@@ -671,60 +670,11 @@
     return !!(w && Array.isArray(w.chains) && w.chains.indexOf(DEVNET_CHAIN) !== -1);
   }
 
-  function addDetectedWallet(w) {
-    if (!w || typeof w !== "object" || detectedWallets.indexOf(w) !== -1) return;
-    if (!walletSupportsConnectAndSign(w)) return;
-    detectedWallets.push(w);
-    renderWalletList();
-  }
-
-  function discoverWallets() {
-    const api = Object.freeze({
-      register: function () {
-        for (const w of arguments) addDetectedWallet(w);
-        return function () {};
-      },
-    });
-    window.addEventListener("wallet-standard:register-wallet", function (event) {
-      try {
-        const cb = event.detail;
-        if (typeof cb === "function") cb(api);
-      } catch (_) { /* ignore a broken wallet registration */ }
-    });
-    try {
-      let ev;
-      try {
-        ev = new CustomEvent("wallet-standard:app-ready", { detail: api });
-      } catch (_) {
-        ev = document.createEvent("CustomEvent");
-        ev.initCustomEvent("wallet-standard:app-ready", false, false, api);
-      }
-      window.dispatchEvent(ev);
-    } catch (_) { /* ignore */ }
-    renderWalletList();
-  }
+  const WUI = (typeof SumoWalletUI !== "undefined") ? SumoWalletUI : null;
+  function detectedWallets() { return WUI ? WUI.detectedWallets() : []; }
 
   function renderWalletList() {
-    if (!el.walletList) return;
-    while (el.walletList.firstChild) el.walletList.removeChild(el.walletList.firstChild);
-    const usable = detectedWallets.filter(walletSupportsDevnet);
-    const noDevnet = detectedWallets.filter((w) => !walletSupportsDevnet(w));
-    for (const w of usable) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "btn primary";
-      b.textContent = "Connect " + String(w.name || "wallet");
-      b.disabled = connecting || !!conn;
-      b.addEventListener("click", () => { connectWallet(w).catch((e) => showWalletError(e.message)); });
-      el.walletList.appendChild(b);
-    }
-    for (const w of noDevnet) {
-      const p = document.createElement("p");
-      p.className = "reason";
-      p.textContent = "[NOT AVAILABLE] " + String(w.name || "A wallet") + " was found but does not support Solana devnet.";
-      el.walletList.appendChild(p);
-    }
-    el.walletHelp.hidden = usable.length > 0;
+    if (WUI) WUI.setConnected(conn ? { name: conn.wallet.name, address: conn.address } : null);
   }
 
   function showWalletError(msg) {
@@ -748,14 +698,35 @@
     return a.length > 12 ? a.slice(0, 6) + "…" + a.slice(-6) : a;
   }
 
-  async function connectWallet(w) {
-    if (connecting) return;
-    if (!walletSupportsDevnet(w)) { showWalletError(String(w.name || "This wallet") + " does not support Solana devnet."); return; }
+  // Returns { ok } or { cancelled } or { error } so the chooser can show the outcome.
+  // silent: reconnect to the last used wallet on reload only if the wallet already trusts this page.
+  async function connectWallet(w, opts) {
+    const silent = !!(opts && opts.silent);
+    // A manual choice can take over from a silent reconnect that hasn't answered.
+    if (connecting && (silent || !silentConnecting)) return { error: "Already connecting." };
+    const silentBlocked = () => !WUI || !WUI.canAutoReconnect(w) || !!conn || sessionActive || !!winLock || starting;
+    if (silent && silentBlocked()) return { error: "silent reconnect not available" };
+    if (!walletSupportsDevnet(w)) {
+      const m = String(w.name || "This wallet") + " does not support Solana devnet.";
+      if (!silent) showWalletError(m);
+      return { error: m };
+    }
+    const attempt = ++connectSeq;
     connecting = true;
-    showWalletError("");
+    silentConnecting = silent;
+    if (!silent) showWalletError("");
     renderWalletList();
     try {
-      const res = await w.features["standard:connect"].connect();
+      const res = silent
+        ? await w.features["standard:connect"].connect({ silent: true })
+        : await w.features["standard:connect"].connect();
+      if (attempt !== connectSeq) return { error: "Connection superseded." };
+      if (silent) {
+        // Wait until the temporary fee wallet is known, so payout validation includes it.
+        await feeReady;
+        if (attempt !== connectSeq || silentBlocked()) return { error: "silent reconnect not available" };
+        if (!res || !res.accounts || !res.accounts.length) return { error: "silent reconnect not available" };
+      }
       if (!walletSupportsDevnet(w)) throw new Error(String(w.name || "This wallet") + " no longer supports Solana devnet.");
       if (!walletSupportsConnectAndSign(w)) throw new Error(String(w.name || "This wallet") + " no longer supports signing Solana transactions.");
       const accounts = (res && res.accounts) || w.accounts || [];
@@ -764,25 +735,36 @@
         throw new Error("The wallet's account details do not match its address.");
       }
       if (!account) throw new Error("The wallet did not share a Solana devnet account. Switch the wallet to devnet or testnet mode and try again.");
-      await useConnectedAccount(w, account);
+      const used = await useConnectedAccount(w, account, silent);
+      if (!used) return { error: (!silent && el.walletError.textContent) || "This wallet can't be used here." };
+      if (silent) log("WALLET", "Reconnected " + String(w.name || "wallet") + " (last used).");
+      return { ok: true };
     } catch (e) {
       const m = (e && e.message) ? e.message : String(e);
-      showWalletError(/reject|denied|declin|cancel/i.test(m) ? "Connection cancelled in the wallet." : "Could not connect: " + m);
+      const cancelled = isUserRejection(e);
+      if (!silent) showWalletError(cancelled ? "Connection cancelled in the wallet." : "Could not connect: " + m);
+      return cancelled ? { cancelled: true } : { error: "Could not connect: " + m };
     } finally {
-      connecting = false;
-      renderWalletList();
+      if (attempt === connectSeq) {
+        connecting = false;
+        silentConnecting = false;
+        renderWalletList();
+      }
     }
   }
 
   // Validates the connected address with the same payout validator, then switches to connected-wallet mode.
-  async function useConnectedAccount(w, account) {
+  async function useConnectedAccount(w, account, silent) {
     const fee = feeAddrStr();
     const check = S.validatePayoutAddress(account.address, settings, fee);
     if (!check.ok) {
-      showWalletError("This wallet's address can't receive $SUMO rewards: " + check.error);
+      if (!silent) showWalletError("This wallet's address can't receive $SUMO rewards: " + check.error);
       try {
         const d = w.features["standard:disconnect"];
-        if (d && typeof d.disconnect === "function") await d.disconnect();
+        if (d && typeof d.disconnect === "function") {
+          if (silent) Promise.resolve(d.disconnect()).catch(() => {});
+          else await d.disconnect();
+        }
       } catch (_) {}
       return false;
     }
@@ -795,6 +777,7 @@
         conn.off = events.on("change", (props) => { onWalletChange(w, props || {}); });
       } catch (_) { conn.off = null; }
     }
+    if (WUI) WUI.rememberConnected(w, { silent: !!silent });
     log("WALLET", "Connected " + String(w.name || "wallet") + " (" + shortAddr(conn.address) + "). Rewards go to this address.");
     showWalletUI();
     await refreshConnectedBalances();
@@ -856,6 +839,7 @@
 
   async function disconnectWallet() {
     if (!conn) return;
+    if (WUI) WUI.markDisconnectedByUser(); // don't silently reconnect on the next reload
     const w = conn.wallet;
     const d = w.features["standard:disconnect"];
     // Disconnect this page immediately. The wallet itself may never answer a disconnect request.
@@ -1319,10 +1303,6 @@
     tick();
   });
 
-  el.btnWalletDetect.addEventListener("click", () => {
-    renderWalletList();
-    log("WALLET", detectedWallets.length ? "Wallet check done." : "Still no wallet found in this browser.");
-  });
   el.btnWalletDisconnect.addEventListener("click", () => { disconnectWallet().catch((e) => log("ERROR", e.message)); });
   el.btnWalletRefresh.addEventListener("click", () => {
     refreshConnectedBalances().then(() => loadChain()).catch((e) => log("ERROR", e.message));
@@ -1330,13 +1310,21 @@
   el.btnWalletFaucet.addEventListener("click", () => {
     window.open(FAUCET, "_blank", "noopener,noreferrer");
   });
-  discoverWallets();
+  if (WUI) {
+    WUI.init({
+      connect: (w, opts) => connectWallet(w, opts),
+      disconnect: () => { disconnectWallet().catch((e) => log("ERROR", e.message)); },
+      log,
+    });
+  }
   showWalletUI();
 
   // boot
   el.rpcInput.value = rpcUrl;
   setStatus("idle", "[IDLE]");
-  loadFeeWallet().then(function () {
+  const feeLoading = loadFeeWallet();
+  feeReady = feeLoading.catch(function () {});
+  feeLoading.then(function () {
     el.feeAddr.textContent = feeAddrStr();
     if (payout) {
       // Check again now that the fee wallet is known (a saved payout must not be the fee wallet).

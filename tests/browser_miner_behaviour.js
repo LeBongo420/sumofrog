@@ -65,7 +65,7 @@ class CDP {
 }
 
 // Installed before any page script. Mocks fetch for RPC calls and records dialogs.
-const MOCK = "(async () => {})();\n(() => {\n    const cfg = __CFG__;\n    window.__rpcCalls = [];\n    window.__logHistory = [];\n    new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) { if (n.nodeType === 1 && n.tagName === 'LI' && n.parentNode && n.parentNode.id === 'activity') window.__logHistory.push(n.textContent); } }).observe(document, { childList: true, subtree: true });\n    window.__dialogs = [];\n    window.__opened = [];\n    if (cfg.breakStorage) {\n      Object.defineProperty(window, \"localStorage\", { get() { throw new DOMException(\"blocked\", \"SecurityError\"); } });\n    } else if (!sessionStorage.getItem(\"__seeded\")) {\n      localStorage.clear();\n      for (const [k, v] of Object.entries(cfg.storage || {})) localStorage.setItem(k, v);\n      sessionStorage.setItem(\"__seeded\", \"1\");\n    }\n    window.confirm = (msg) => { window.__dialogs.push({ type: \"confirm\", msg: String(msg) }); return cfg.confirmAnswer !== false; };\n    window.alert = (msg) => { window.__dialogs.push({ type: \"alert\", msg: String(msg) }); };\n    window.open = (url, target, features) => { window.__opened.push({ url, target, features }); return null; };\n    const reply = (result) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: \"2.0\", id: 1, result }), { status: 200, headers: { \"Content-Type\": \"application/json\" } }));\n    window.fetch = (url, opts) => {\n      if (!opts || !opts.body) return Promise.reject(new Error(\"unexpected fetch \" + url));\n      const body = JSON.parse(opts.body);\n      window.__rpcCalls.push({ url: String(url), method: body.method, params: body.params });\n      if (body.method === \"simulateTransaction\" && cfg.simErr) return reply({ value: { err: cfg.simErr, logs: [] } });\n      switch (body.method) {\n        case \"getGenesisHash\": return reply(String(url).includes(\"mainnet\") ? cfg.mainnetHash : cfg.devnetHash);\n        case \"getBalance\": return cfg.balanceFails ? Promise.reject(new Error(\"offline\")) : reply({ value: cfg.feeLamports });\n        case \"getAccountInfo\": return reply({ value: cfg.configB64 ? { data: [cfg.configB64, \"base64\"], owner: \"x\", lamports: 1, executable: false } : null });\n        case \"getTokenAccountBalance\": return Promise.reject(new Error(\"no token account\"));\n        case \"getLatestBlockhash\": return reply({ value: { blockhash: \"11111111111111111111111111111111\", lastValidBlockHeight: 1 } });\n        case \"getBlockHeight\": return reply(1);\n        case \"isBlockhashValid\": return reply({ context: { slot: 1 }, value: true });\n        case \"sendTransaction\": return reply(\"5\".repeat(64));\n        case \"getSignatureStatuses\": return reply({ value: [cfg.sweepStatus || null] });\n        default: return reply(null);\n      }\n    };\n})();\n";
+const MOCK = "(async () => {})();\n(() => {\n    const cfg = __CFG__;\n    window.__rpcCalls = [];\n    window.__logHistory = [];\n    new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) { if (n.nodeType === 1 && n.tagName === 'LI' && n.parentNode && n.parentNode.id === 'activity') window.__logHistory.push(n.textContent); } }).observe(document, { childList: true, subtree: true });\n    window.__dialogs = [];\n    if (cfg.userAgent) Object.defineProperty(navigator, \"userAgent\", { get() { return cfg.userAgent; } });\n    if (cfg.maxTouchPoints !== undefined) Object.defineProperty(navigator, \"maxTouchPoints\", { get() { return cfg.maxTouchPoints; } });\n\n    window.__opened = [];\n    if (cfg.breakStorage) {\n      Object.defineProperty(window, \"localStorage\", { get() { throw new DOMException(\"blocked\", \"SecurityError\"); } });\n    } else if (!sessionStorage.getItem(\"__seeded\")) {\n      localStorage.clear();\n      for (const [k, v] of Object.entries(cfg.storage || {})) localStorage.setItem(k, v);\n      sessionStorage.setItem(\"__seeded\", \"1\");\n    }\n    window.confirm = (msg) => { window.__dialogs.push({ type: \"confirm\", msg: String(msg) }); return cfg.confirmAnswer !== false; };\n    window.alert = (msg) => { window.__dialogs.push({ type: \"alert\", msg: String(msg) }); };\n    window.open = (url, target, features) => { window.__opened.push({ url, target, features }); return null; };\n    const reply = (result) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: \"2.0\", id: 1, result }), { status: 200, headers: { \"Content-Type\": \"application/json\" } }));\n    window.fetch = (url, opts) => {\n      if (!opts || !opts.body) return Promise.reject(new Error(\"unexpected fetch \" + url));\n      const body = JSON.parse(opts.body);\n      window.__rpcCalls.push({ url: String(url), method: body.method, params: body.params });\n      if (body.method === \"simulateTransaction\" && cfg.simErr) return reply({ value: { err: cfg.simErr, logs: [] } });\n      switch (body.method) {\n        case \"getGenesisHash\": return reply(String(url).includes(\"mainnet\") ? cfg.mainnetHash : cfg.devnetHash);\n        case \"getBalance\": return cfg.balanceFails ? Promise.reject(new Error(\"offline\")) : reply({ value: cfg.feeLamports });\n        case \"getAccountInfo\": return reply({ value: cfg.configB64 ? { data: [cfg.configB64, \"base64\"], owner: \"x\", lamports: 1, executable: false } : null });\n        case \"getTokenAccountBalance\": return Promise.reject(new Error(\"no token account\"));\n        case \"getLatestBlockhash\": return reply({ value: { blockhash: \"11111111111111111111111111111111\", lastValidBlockHeight: 1 } });\n        case \"getBlockHeight\": return reply(1);\n        case \"isBlockhashValid\": return reply({ context: { slot: 1 }, value: true });\n        case \"sendTransaction\": return reply(\"5\".repeat(64));\n        case \"getSignatureStatuses\": return reply({ value: [cfg.sweepStatus || null] });\n        default: return reply(null);\n      }\n    };\n})();\n";
 // Mock Wallet Standard wallets, registered before any page script runs.
 // mode: "late" registers by dispatching wallet-standard:register-wallet after load (wallet loads after the app);
 //       otherwise the wallet listens for wallet-standard:app-ready (wallet loaded first).
@@ -95,9 +95,9 @@ function walletMockScript(wcfg) {
     "  function makeWallet(spec) {",
     "    const listeners = [];",
     "    const w = {",
-    "      version: '1.0.0', name: spec.name, icon: 'data:image/png;base64,iVBORw0KGgo=', chains: spec.chains, accounts: [],",
+    "      version: '1.0.0', name: spec.name, icon: spec.icon === undefined ? 'data:image/png;base64,iVBORw0KGgo=' : spec.icon, chains: spec.chains, accounts: [],",
     "      features: {",
-    "        'standard:connect': { version: '1.0.0', connect: async () => { window.__wallet.connectCalls++; w.accounts = [makeAccount(spec.seed, spec.chains)]; return { accounts: w.accounts }; } },",
+    "        'standard:connect': { version: '1.0.0', connect: async (input) => { window.__wallet.connectCalls++; (window.__wallet.connectInputs = window.__wallet.connectInputs || []).push(input === undefined ? null : JSON.parse(JSON.stringify(input)));\n            if (spec.connect === 'reject') { const e = new Error('User rejected the request.'); e.code = 4001; throw e; }\n            if (spec.connect === 'error') throw new Error('Wallet exploded');\n            if (spec.connect === 'hold') { await new Promise((r) => { (window.__wallet.releaseConnect = window.__wallet.releaseConnect || []).push(r); }); }\n            if (spec.connect === 'silent-empty' && input && input.silent) return { accounts: [] };\n            w.accounts = [makeAccount(spec.seed, spec.accountChains || spec.chains)];\n            if (spec.badAddress) w.accounts = [{ ...w.accounts[0], address: spec.badAddress, publicKey: undefined }];\n            if (spec.mismatch) w.accounts = [{ ...w.accounts[0], address: b58(Uint8Array.from(wc.pubkeys[2])) }];\n            return { accounts: w.accounts }; } },",
     "        'solana:signTransaction': { version: '1.0.0', supportedTransactionVersions: ['legacy'], signTransaction: async (...inputs) => {",
     "          const out = [];",
     "          for (const inp of inputs) {",
@@ -119,7 +119,7 @@ function walletMockScript(wcfg) {
     "        } },",
     "      },",
     "    };",
-    "    if (spec.disconnect !== false) w.features['standard:disconnect'] = { version: '1.0.0', disconnect: async () => { window.__wallet.disconnectCalls++; w.accounts = []; } };",
+    "    if (spec.noSign) delete w.features['solana:signTransaction'];\n    if (spec.disconnect !== false) w.features['standard:disconnect'] = { version: '1.0.0', disconnect: async () => { window.__wallet.disconnectCalls++; w.accounts = []; } };",
     "    if (spec.events !== false) w.features['standard:events'] = { version: '1.0.0', on: (ev, fn) => { if (ev === 'change') listeners.push(fn); return () => {}; } };",
     "    w.__emit = (props) => { for (const fn of listeners) fn(props); };",
     "    w.__account = (seedByte) => makeAccount(seedByte, spec.chains);",
@@ -127,7 +127,7 @@ function walletMockScript(wcfg) {
     "    window.__walletObj[spec.name] = w;",
     "    return w;",
     "  }",
-    "  const wallets = wc.wallets.map(makeWallet);",
+    "  const wallets = wc.wallets.map(makeWallet);\n  if (wc.duplicate) wallets.push(makeWallet(wc.wallets[0]));",
     "  const registerAll = (api) => { for (const w of wallets) api.register(w); };",
     "  if (wc.mode === 'late') {",
     "    window.addEventListener('load', () => setTimeout(() => {",
@@ -346,19 +346,58 @@ async function main() {
       while (Date.now() < end) { if (await p.ev(expr)) return true; await sleep(200); }
       return false;
     };
+    const openChooser = async (p, which) => {
+      await p.ev("document.getElementById(" + JSON.stringify(which || "btn-connect-main") + ").click()");
+      await sleep(150);
+    };
     const clickConnect = async (p, name) => {
-      await p.ev("[...document.querySelectorAll('#wallet-list button')].find(b => b.textContent === " + JSON.stringify("Connect " + name) + ").click()");
+      if (await p.ev("document.getElementById('wallet-chooser-backdrop').hidden")) await openChooser(p);
+      await p.ev("(() => { const r = [...document.querySelectorAll('#wallet-chooser-list .wc-row')].find(r => r.getAttribute('data-wallet-name') === " + JSON.stringify(name) + "); if (!r) throw new Error('no chooser row for ' + " + JSON.stringify(name) + "); r.querySelector('.wc-row-main').click(); })()");
       await sleep(500);
     };
-    const buttons = (p) => p.ev("[...document.querySelectorAll('#wallet-list button')].map(b => b.textContent)");
+    // Detected wallet rows in the chooser (opens it if needed, then closes it again).
+    const buttons = async (p) => {
+      const wasClosed = await p.ev("document.getElementById('wallet-chooser-backdrop').hidden");
+      if (wasClosed) await openChooser(p);
+      const names = await p.ev("[...document.querySelectorAll('#wallet-chooser-list .wc-row')].filter(r => [...r.querySelectorAll('.wc-tag')].some(t => t.textContent === 'Detected')).map(r => r.getAttribute('data-wallet-name'))");
+      if (wasClosed) { await p.ev("document.getElementById('btn-wallet-chooser-close').click()"); await sleep(100); }
+      return names;
+    };
+    const chooserRows = (p) => p.ev("[...document.querySelectorAll('#wallet-chooser-list .wc-row')].map(r => ({ name: r.getAttribute('data-wallet-name'), text: r.textContent.replace(/\\s+/g, ' ').trim(), href: (r.querySelector('a') || {}).href || null, rel: (r.querySelector('a') || {}).rel || null, disabled: !!(r.querySelector('button') || {}).disabled, img: (r.querySelector('img') || {}).src ? r.querySelector('img').src.slice(0, 11) : null }))");
 
     {
       const p = await openPage({});
-      ok("no wallet: plain help is shown", (await p.ev("document.getElementById('wallet-help').hidden")) === false);
-      const help = await p.ev("document.getElementById('wallet-help').textContent");
-      ok("no wallet help: install Phantom or Solflare, devnet or testnet mode, phone wallet browser",
-        /Install Phantom or Solflare/.test(help) && /devnet or testnet mode/.test(help) && /inside the wallet app's own browser/.test(help));
-      ok("no wallet: no connect buttons", (await buttons(p)).length === 0);
+      ok("no wallet: the long instruction list is gone", (await p.ev("!document.getElementById('wallet-help')")) === true);
+      ok("no wallet: the 'Look for wallets again' button is gone", (await p.ev("!document.getElementById('btn-wallet-detect') && !/Look for wallets again/.test(document.body.textContent)")) === true);
+      ok("header has a Connect button at the top right", (await p.ev("(() => { const b = document.getElementById('btn-connect-header'); if (!b || b.textContent !== 'Connect') return false; const r = b.getBoundingClientRect(); return r.left > window.innerWidth / 2 && !!b.closest('header'); })()")) === true);
+      ok("main panel has a Connect button", (await p.ev("document.getElementById('btn-connect-main').textContent")) === "Connect");
+      ok("chooser is closed on load", (await p.ev("document.getElementById('wallet-chooser-backdrop').hidden")) === true);
+      await openChooser(p);
+      ok("main Connect opens the chooser", (await p.ev("document.getElementById('wallet-chooser-backdrop').hidden")) === false);
+      ok("chooser is a modal dialog", (await p.ev("(() => { const d = document.getElementById('wallet-chooser'); return d.getAttribute('role') === 'dialog' && d.getAttribute('aria-modal') === 'true'; })()")) === true);
+      let rows = await chooserRows(p);
+      ok("no wallet: chooser lists Phantom, Solflare and Backpack with Install links", JSON.stringify(rows.map(r => r.name + ':' + (r.text.includes('Install') ? 'Install' : '?'))) === JSON.stringify(["Phantom:Install", "Solflare:Install", "Backpack:Install"]));
+      ok("install links go to the official download pages with noopener noreferrer",
+        rows[0].href === "https://phantom.com/download" && rows[1].href === "https://solflare.com/download" && rows[2].href === "https://backpack.app/download"
+        && rows.every(r => r.rel === "noopener noreferrer"));
+      ok("undetected wallets use a neutral letter tile, no remote icon", rows.every(r => r.img === null) && (await p.ev("document.querySelector('#wallet-chooser-list .wc-letter').textContent")) === "P");
+      ok("chooser help is one short line", (await p.ev("document.getElementById('wallet-chooser-help').textContent")) === "Devnet only: switch your wallet to devnet or testnet mode before mining.");
+      ok("focus starts inside the chooser", (await p.ev("document.getElementById('wallet-chooser').contains(document.activeElement)")) === true);
+      await p.ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))");
+      ok("Tab keeps focus inside the chooser", (await p.ev("document.getElementById('wallet-chooser').contains(document.activeElement)")) === true);
+      await p.ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+      await sleep(100);
+      ok("Escape closes the chooser", (await p.ev("document.getElementById('wallet-chooser-backdrop').hidden")) === true);
+      ok("focus returns to the main Connect button", (await p.ev("document.activeElement && document.activeElement.id")) === "btn-connect-main");
+      await openChooser(p, "btn-connect-header");
+      ok("header Connect opens the chooser", (await p.ev("document.getElementById('wallet-chooser-backdrop').hidden")) === false);
+      await p.ev("document.getElementById('btn-wallet-chooser-close').click()");
+      ok("Close button closes the chooser", (await p.ev("document.getElementById('wallet-chooser-backdrop').hidden")) === true);
+      ok("focus returns to the header Connect button", (await p.ev("document.activeElement && document.activeElement.id")) === "btn-connect-header");
+      await openChooser(p);
+      await p.ev("document.getElementById('wallet-chooser-backdrop').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))");
+      ok("backdrop click closes the chooser", (await p.ev("document.getElementById('wallet-chooser-backdrop').hidden")) === true);
+      ok("no wallet: no detected rows", (await buttons(p)).length === 0);
       ok("connect wallet is Step 1", /Step 1 — Connect your wallet/.test(await p.ev("document.getElementById('step-wallet').querySelector('h2').textContent")));
       ok("temporary wallet section is collapsed by default", (await p.ev("document.getElementById('temp-wallet').open")) === false);
       ok("temporary wallet section has the requested summary",
@@ -372,14 +411,19 @@ async function main() {
     }
     {
       const p = await openPage({ walletMock: { pubkeys: PUBKEYS, wallets: [phantom()] } });
-      ok("wallet registered through wallet-standard:app-ready is listed", JSON.stringify(await buttons(p)) === JSON.stringify(["Connect Mock Phantom"]));
-      ok("help hidden once a usable wallet is found", (await p.ev("document.getElementById('wallet-help').hidden")) === true);
+      ok("wallet registered through wallet-standard:app-ready is listed", JSON.stringify(await buttons(p)) === JSON.stringify(["Mock Phantom"]));
+      await openChooser(p);
+      const rows = await chooserRows(p);
+      ok("detected wallet is first with a Detected tag", rows[0].name === "Mock Phantom" && /Detected/.test(rows[0].text));
+      ok("other known wallets are listed under More wallets", (await p.ev("[...document.querySelectorAll('#wallet-chooser-list .wc-section')].map(e => e.textContent).join()")) === "More wallets"
+        && JSON.stringify(rows.slice(1).map(r => r.name)) === JSON.stringify(["Phantom", "Solflare", "Backpack"]));
+      await p.ev("document.getElementById('btn-wallet-chooser-close').click()");
       await p.close();
     }
     {
       const p = await openPage({ walletMock: { pubkeys: PUBKEYS, mode: "late", wallets: [phantom({ name: "Mock Solflare" })] } });
       await sleep(400);
-      ok("wallet registered later through wallet-standard:register-wallet is listed", JSON.stringify(await buttons(p)) === JSON.stringify(["Connect Mock Solflare"]));
+      ok("wallet registered later through wallet-standard:register-wallet is listed", JSON.stringify(await buttons(p)) === JSON.stringify(["Mock Solflare"]));
       await p.close();
     }
     {
@@ -388,8 +432,10 @@ async function main() {
         { name: "No Sign", chains: DEV, seed: 2, },
       ] } });
       // "No Sign" still has signTransaction in this mock; check the devnet filter here.
-      const list = await p.ev("document.getElementById('wallet-list').textContent");
-      ok("wallet without solana:devnet is not offered", !(await buttons(p)).includes("Connect Mainnet Only"));
+      await openChooser(p);
+      const list = await p.ev("document.getElementById('wallet-chooser-list').textContent");
+      const rows = await chooserRows(p);
+      ok("wallet without solana:devnet cannot be picked", rows.find(r => r.name === "Mainnet Only").disabled === true);
       ok("wallet without solana:devnet is explained in text", /\[NOT AVAILABLE\] Mainnet Only was found but does not support Solana devnet/.test(list));
       await p.close();
     }
@@ -592,6 +638,222 @@ async function main() {
       await p.close();
     }
 
+
+
+    // ---------------- Jupiter-style chooser: outcomes, header menu, last used, duplicates, icons ----------------
+    const statusText = (p) => p.ev("(() => { const s = document.getElementById('wallet-chooser-status'); return s.hidden ? '' : s.textContent; })()");
+    {
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom({ connect: 'hold' })] }));
+      await openChooser(p);
+      await p.ev("[...document.querySelectorAll('#wallet-chooser-list .wc-row-main')][0].click()");
+      await sleep(300);
+      ok("chooser shows [CONNECTING] while the wallet approval is open", /^\[CONNECTING\] Approve the connection in Mock Phantom/.test(await statusText(p)));
+      await p.ev("(window.__wallet.releaseConnect || []).forEach(r => r())");
+      await sleep(600);
+      ok("chooser closes after a successful connect", (await p.ev("document.getElementById('wallet-chooser-backdrop').hidden")) === true);
+      ok("header button shows the shortened address after connecting", (await p.ev("document.getElementById('btn-connect-header').textContent")) === ADDR1.slice(0, 4) + "…" + ADDR1.slice(-4));
+      ok("main Connect button is hidden once connected", (await p.ev("document.getElementById('btn-connect-main').hidden")) === true);
+      await p.ev("document.getElementById('btn-connect-header').click()");
+      ok("clicking the address opens a menu with Copy address and Disconnect",
+        (await p.ev("!document.getElementById('wallet-menu').hidden")) === true
+        && JSON.stringify(await p.ev("[...document.querySelectorAll('#wallet-menu button')].map(b => b.textContent)")) === JSON.stringify(["Copy address", "Disconnect"]));
+      await p.ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+      ok("Escape closes the wallet menu", (await p.ev("document.getElementById('wallet-menu').hidden")) === true);
+      await p.ev("document.getElementById('btn-connect-header').click(); document.getElementById('btn-wallet-menu-disconnect').click()");
+      await sleep(400);
+      ok("menu Disconnect disconnects the wallet", (await p.ev("document.getElementById('wallet-connected').hidden")) === true
+        && (await p.ev("document.getElementById('btn-connect-header').textContent")) === "Connect");
+      ok("last used wallet name is remembered", (await p.ev("localStorage.getItem('sumo.wallet.lastUsed')")) === "Mock Phantom");
+      await p.close();
+    }
+    {
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom({ connect: 'reject' })] }));
+      await clickConnect(p, "Mock Phantom");
+      ok("rejected connection shows [CANCELLED] inside the chooser", (await p.ev("document.getElementById('wallet-chooser-backdrop').hidden")) === false
+        && /^\[CANCELLED\] Connection cancelled in the wallet/.test(await statusText(p)));
+      ok("rejected connection leaves the wallet disconnected", (await p.ev("document.getElementById('wallet-connected').hidden")) === true);
+      await p.close();
+    }
+    {
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom({ connect: 'error' })] }));
+      await clickConnect(p, "Mock Phantom");
+      ok("wallet error shows [ERROR] inside the chooser", /^\[ERROR\] Could not connect: Wallet exploded/.test(await statusText(p)));
+      await p.close();
+    }
+    {
+      const p = await openPage({ walletMock: { pubkeys: PUBKEYS, wallets: [
+        { name: "Phantom", chains: DEV, seed: 1, noSign: true },
+        { name: "Backpack", chains: ['sui:mainnet'], seed: 2, noSign: true },
+      ] } });
+      await openChooser(p);
+      const rows = await chooserRows(p);
+      const ph = rows.find(r => r.name === "Phantom");
+      ok("detected wallet that cannot sign is listed, disabled, with the reason", ph && ph.disabled && /\[NOT AVAILABLE\] Phantom was found but cannot sign Solana transactions/.test(ph.text));
+      ok("a detected wallet that cannot sign is not also offered as Install", rows.filter(r => r.name === "Phantom").length === 1);
+      ok("non-Solana wallet registrations (Backpack Sui) are ignored", !rows.some(r => r.name === "Backpack" && /Detected/.test(r.text)));
+      await p.close();
+    }
+    {
+      const p = await openPage({ walletMock: { pubkeys: PUBKEYS, duplicate: true, wallets: [phantom({ name: "Backpack" })] } });
+      ok("the same wallet registered twice (Backpack early placeholder) is listed once", JSON.stringify(await buttons(p)) === JSON.stringify(["Backpack"]));
+      await p.close();
+    }
+    {
+      const p = await openPage({ walletMock: { pubkeys: PUBKEYS, wallets: [phantom({ icon: "https://evil.example/icon.png" })] } });
+      await openChooser(p);
+      ok("a wallet icon that is not a data:image URL is not loaded", (await p.ev("!document.querySelector('#wallet-chooser-list img')")) === true);
+      await p.close();
+    }
+    {
+      const p = await openPage({ walletMock: { pubkeys: PUBKEYS, wallets: [phantom()] } });
+      await openChooser(p);
+      ok("a data:image wallet icon is shown", (await p.ev("(document.querySelector('#wallet-chooser-list img') || {}).src || ''")) === "data:image/png;base64,iVBORw0KGgo=");
+      await p.close();
+    }
+    {
+      // Last used + silent reconnect on reload.
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }));
+      await clickConnect(p, "Mock Phantom");
+      ok("connect stores the last used wallet", (await p.ev("localStorage.getItem('sumo.wallet.lastUsed')")) === "Mock Phantom");
+      await p.ev("sessionStorage.setItem('__seeded', '1'); location.reload()");
+      await sleep(2500);
+      const inputs = await p.ev("window.__wallet.connectInputs");
+      ok("reload silently reconnects the last used wallet with { silent: true }", Array.isArray(inputs) && inputs.length === 1 && inputs[0] && inputs[0].silent === true);
+      ok("silent reconnect restores the connected wallet", (await p.ev("document.getElementById('wallet-connected').hidden")) === false);
+      await p.ev("document.getElementById('btn-wallet-disconnect').click()");
+      await sleep(400);
+      await p.ev("location.reload()");
+      await sleep(2500);
+      ok("after the user disconnects, reload does not reconnect silently", (await p.ev("window.__wallet.connectCalls")) === 0
+        && (await p.ev("document.getElementById('wallet-connected').hidden")) === true);
+      await openChooser(p);
+      ok("last used wallet is tagged Last used in the chooser", /Last used/.test((await chooserRows(p)).find(r => r.name === "Mock Phantom").text));
+      await p.close();
+    }
+
+    {
+      // Late-loading wallet reconnects silently, only to the remembered wallet.
+      const p = await openPage({ storage: { "sumo.wallet.lastUsed": "Mock Solflare" },
+        walletMock: { pubkeys: PUBKEYS, mode: "late", wallets: [phantom(), phantom({ name: "Mock Solflare", seed: 2 })] } });
+      await waitFor(p, "!document.getElementById('wallet-connected').hidden");
+      const inputs = await p.ev("window.__wallet.connectInputs");
+      ok("late detected last used wallet reconnects silently", inputs && inputs.length === 1 && inputs[0] && inputs[0].silent === true
+        && (await p.ev("document.getElementById('wallet-addr').textContent")) === ADDR2);
+      ok("silent reconnect opens no chooser or dialog", (await p.ev("document.getElementById('wallet-chooser-backdrop').hidden && window.__dialogs.length === 0")) === true);
+      await p.close();
+    }
+    {
+      const p = await openPage({ walletMock: { pubkeys: PUBKEYS, wallets: [phantom()] } });
+      ok("first visit does not connect a wallet automatically", (await p.ev("window.__wallet.connectCalls")) === 0);
+      await p.close();
+    }
+    const silentFailures = [
+      { label: "no previously authorized account", spec: phantom({ connect: "silent-empty" }), calls: 1 },
+      { label: "wallet error", spec: phantom({ connect: "error" }), calls: 1 },
+      { label: "wallet rejection", spec: phantom({ connect: "reject" }), calls: 1 },
+      { label: "Token-2022 payout", spec: phantom({ badAddress: TOKEN_2022 }), calls: 1 },
+      // The browser stores the full 64-byte Solana secret key: 32-byte seed followed by the public key.
+      { label: "temporary fee wallet payout", spec: phantom(), calls: 1, feeAddress: ADDR1, storage: { "sumo.mine.feeSecret": Buffer.concat([Buffer.alloc(32, 1), Buffer.from(PUBKEYS[1])]).toString("hex") } },
+      { label: "mismatched account", spec: phantom({ mismatch: true }), calls: 1 },
+      { label: "no devnet account", spec: phantom({ accountChains: ["solana:mainnet"] }), calls: 1 },
+      { label: "wallet without devnet", spec: phantom({ chains: ["solana:mainnet"] }), calls: 0 },
+      { label: "user previously disconnected", spec: phantom(), calls: 0, storage: { "sumo.wallet.noAutoReconnect": "1" } },
+    ];
+    for (const f of silentFailures) {
+      const p = await openPage({ storage: Object.assign({ "sumo.wallet.lastUsed": "Mock Phantom" }, f.storage || {}),
+        walletMock: { pubkeys: PUBKEYS, wallets: [f.spec] } });
+      await sleep(200);
+      const state = await p.ev("({ inputs: window.__wallet.connectInputs || [], disconnected: document.getElementById('wallet-connected').hidden, chooserClosed: document.getElementById('wallet-chooser-backdrop').hidden, error: document.getElementById('wallet-error').textContent, dialogs: window.__dialogs.length, header: document.getElementById('btn-connect-header').textContent })");
+      ok("silent reconnect fails quietly: " + f.label,
+        state.inputs.length === f.calls && state.inputs.every(i => i && i.silent === true)
+        && state.disconnected && state.chooserClosed && state.error === "" && state.dialogs === 0 && state.header === "Connect"
+        && (!f.feeAddress || (await p.ev("document.getElementById('fee-addr').textContent")) === f.feeAddress));
+      await p.close();
+    }
+    {
+      // Disconnect chosen elsewhere while a silent reconnect is pending wins.
+      const p = await openPage({ storage: { "sumo.wallet.lastUsed": "Mock Phantom" },
+        walletMock: { pubkeys: PUBKEYS, wallets: [phantom({ connect: "hold" })] } });
+      await waitFor(p, "(window.__wallet.releaseConnect || []).length === 1");
+      await p.ev("SumoWalletUI.markDisconnectedByUser(); window.__wallet.releaseConnect.forEach(r => r()); true");
+      await sleep(400);
+      ok("disconnect during pending silent reconnect prevents connection",
+        (await p.ev("document.getElementById('wallet-connected').hidden && localStorage.getItem('sumo.wallet.noAutoReconnect') === '1'")) === true);
+      await p.close();
+    }
+    {
+      // A stuck silent reconnect must not block a manual connection; its late reply is ignored.
+      const p = await openPage({ storage: { "sumo.wallet.lastUsed": "Mock Phantom" },
+        walletMock: { pubkeys: PUBKEYS, wallets: [
+          phantom({ connect: "hold" }), phantom({ name: "Mock Solflare", seed: 2, connect: "hold" })
+        ] } });
+      await waitFor(p, "(window.__wallet.releaseConnect || []).length === 1");
+      await clickConnect(p, "Mock Solflare");
+      await p.ev("window.__wallet.releaseConnect[1](); true");
+      await waitFor(p, "!document.getElementById('wallet-connected').hidden");
+      await p.ev("window.__wallet.releaseConnect[0](); true");
+      await sleep(400);
+      ok("manual connection takes over from a stuck silent reconnect",
+        (await p.ev("document.getElementById('wallet-addr').textContent")) === ADDR2
+        && (await p.ev("localStorage.getItem('sumo.wallet.lastUsed')")) === "Mock Solflare");
+      // Manual reconnect after an explicit disconnect turns silent reconnect back on.
+      await p.ev("document.getElementById('btn-wallet-disconnect').click()");
+      await sleep(200);
+      ok("disconnect remembers the user's choice", (await p.ev("localStorage.getItem('sumo.wallet.noAutoReconnect')")) === "1");
+      await clickConnect(p, "Mock Solflare");
+      await p.ev("window.__wallet.releaseConnect[2](); true");
+      await waitFor(p, "!document.getElementById('wallet-connected').hidden");
+      ok("manual connection after disconnect enables reconnect again", (await p.ev("localStorage.getItem('sumo.wallet.noAutoReconnect')")) === null);
+      await p.close();
+    }
+
+    // Phone "Open in app" deep links.
+    for (const device of [
+      { name: "iPhone", userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148" },
+      { name: "Android", userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36" },
+      { name: "iPad", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Safari/605.1.15", maxTouchPoints: 5 },
+    ]) {
+      const p = await openPage({ userAgent: device.userAgent, maxTouchPoints: device.maxTouchPoints || 0 });
+      await p.ev("history.replaceState(null, '', location.pathname + '?from=test&x=a%20b#details'); true");
+      await openChooser(p, "btn-connect-header");
+      const rows = await chooserRows(p);
+      const target = await p.ev("location.href.split('#')[0]");
+      const origin = await p.ev("location.origin");
+      const expected = {
+        Phantom: "https://phantom.com/ul/browse/",
+        Solflare: "https://solflare.com/ul/v1/browse/",
+        Backpack: "https://backpack.app/ul/v1/browse/",
+      };
+      ok(device.name + ": chooser offers Open in app for Phantom, Solflare and Backpack",
+        rows.length === 3 && rows.every(r => expected[r.name] && /Open in app/.test(r.text) && !/Install/.test(r.text)));
+      ok(device.name + ": deep links encode the current page and referrer",
+        rows.every(r => r.href === expected[r.name] + encodeURIComponent(target) + "?ref=" + encodeURIComponent(origin)));
+      ok(device.name + ": deep links open safely in a new tab",
+        rows.every(r => r.rel === "noopener noreferrer")
+        && (await p.ev("[...document.querySelectorAll('#wallet-chooser-list a')].every(a => a.target === '_blank')")) === true);
+      await p.close();
+    }
+    {
+      const p = await openPage({ userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 8) Mobile",
+        walletMock: { pubkeys: PUBKEYS, wallets: [phantom({ name: "Phantom" })] } });
+      await openChooser(p, "btn-connect-header");
+      const rows = await chooserRows(p);
+      ok("phone: a detected wallet connects directly instead of showing Open in app",
+        rows[0].name === "Phantom" && !rows[0].href && /Detected/.test(rows[0].text)
+        && rows.filter(r => r.name === "Phantom").length === 1
+        && rows.slice(1).length === 2 && rows.slice(1).every(r => /Open in app/.test(r.text)));
+      await p.close();
+    }
+    {
+      const p = await openPage({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0" });
+      await openChooser(p, "btn-connect-header");
+      const rows = await chooserRows(p);
+      ok("desktop: missing wallets show install links, not phone deep links",
+        JSON.stringify(rows.map(r => r.href)) === JSON.stringify([
+          "https://phantom.com/download", "https://solflare.com/download", "https://backpack.app/download"])
+        && rows.every(r => /Install/.test(r.text) && !/Open in app/.test(r.text)));
+      await p.close();
+    }
 
     // ---------------- regression checks for the second Connect wallet review ----------------
     async function reviewPage(mode, extra) {

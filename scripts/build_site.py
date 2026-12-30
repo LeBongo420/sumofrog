@@ -537,7 +537,7 @@ STATS_PUBLISH = (
 STATS_ASSET_FILES = tuple(n for n in STATS_PUBLISH if n != "index.html")
 # Hidden browser-miner test page (unlinked from homepage). Copied as docs/mine/* when staging.
 MINE_PUBLISH = (
-    "index.html", "mine.js", "worker.js", "sha256.js", "solana.js",
+    "index.html", "mine.js", "worker.js", "sha256.js", "solana.js", "wallet-connect.js",
 )
 
 

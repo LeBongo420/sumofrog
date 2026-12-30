@@ -103,6 +103,45 @@ details.adv.temp-wallet .panel { margin-top: 16px; }
 @media (max-width: 520px) {
   .tele { grid-template-columns: 1fr; }
 }
+/* Wallet chooser (Jupiter-style connect). Self-contained classes prefixed wc-. */
+.wallet-header-slot { margin-left: auto; position: relative; }
+.wc-header { position: relative; }
+.wc-header-btn { padding: 9px 16px; font-size: 15px; background: #fff; color: #05070c; border: 2px solid #fff; font-weight: 700; }
+.wc-header-btn:hover { background: #dfe6f5; color: #000; }
+.wc-menu { position: absolute; right: 0; top: calc(100% + 8px); min-width: 190px; background: #0d1220; border: 2px solid #fff;
+  border-radius: 12px; padding: 6px; z-index: 40; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+.wc-menu-item { display: block; width: 100%; text-align: left; background: transparent; color: #fff; border: 0; border-radius: 8px;
+  padding: 11px 12px; font: 600 15px/1.2 Inter, sans-serif; cursor: pointer; }
+.wc-menu-item:hover, .wc-menu-item:focus { background: #1c2438; outline: 2px solid #fff; }
+.wc-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.72); z-index: 100; display: flex; align-items: center;
+  justify-content: center; padding: 16px; }
+.wc-backdrop[hidden] { display: none; }
+.wc-dialog { width: 100%; max-width: 400px; max-height: calc(100vh - 32px); overflow: auto; background: #0b0f1a; color: #fff;
+  border: 2px solid #fff; border-radius: 16px; padding: 18px; box-sizing: border-box; }
+.wc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.wc-title { margin: 0; font-size: 20px; color: #fff; }
+.wc-close { background: #0b0f1a; color: #fff; border: 2px solid #fff; border-radius: 8px; padding: 7px 12px; font-weight: 700; cursor: pointer; }
+.wc-status { margin: 0 0 12px; padding: 10px 12px; border: 2px solid #fff; border-radius: 10px; background: #141a2b; color: #fff; font-weight: 600; }
+.wc-status[data-kind="error"], .wc-status[data-kind="cancelled"] { border-style: dashed; }
+.wc-list { display: flex; flex-direction: column; gap: 8px; }
+.wc-section { margin: 8px 0 0; font: 700 12px/1 "JetBrains Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: #c9d1e6; }
+.wc-row-main { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; text-align: left; padding: 10px 12px;
+  background: #141a2b; color: #fff; border: 1px solid #8a94ad; border-radius: 12px; font: 650 16px/1.2 Inter, sans-serif;
+  text-decoration: none; cursor: pointer; }
+.wc-row-main:hover, .wc-row-main:focus-visible { border-color: #fff; background: #1c2438; outline: 2px solid #fff; }
+.wc-row-main[disabled] { cursor: not-allowed; border-style: dashed; color: #d5dbea; }
+.wc-icon { width: 32px; height: 32px; border-radius: 8px; flex: none; object-fit: contain; }
+.wc-letter { display: inline-flex; align-items: center; justify-content: center; background: #fff; color: #05070c; font-weight: 800; }
+.wc-name { flex: 1; }
+.wc-tags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.wc-tag { font: 700 11px/1 "JetBrains Mono", monospace; letter-spacing: .05em; padding: 5px 8px; border-radius: 999px;
+  border: 1px solid #fff; color: #fff; background: #0b0f1a; white-space: nowrap; }
+.wc-reason { margin: 6px 2px 0; color: #fff; font-size: 13px; }
+.wc-help { margin: 14px 0 0; color: #d5dbea; font-size: 13px; }
+@media (max-width: 640px) {
+  .bar { flex-wrap: wrap; gap: 10px; }
+  .wc-dialog { padding: 14px; }
+}
 """
 
 fonts = (font_face("Inter", "Inter-latin.woff2", "400 700") + "\n"
@@ -132,20 +171,7 @@ body = f"""
       <strong>devnet</strong> transaction fees and, by default, receives the mined test $SUMO. This page never sees your
       seed phrase or private key.</p>
     <div id="wallet-disconnected">
-      <div class="wallet-list" id="wallet-list"></div>
-      <div class="row">
-        <button type="button" class="btn" id="btn-wallet-detect">Look for wallets again</button>
-      </div>
-      <div class="wallet-help" id="wallet-help" hidden>
-        <strong>No wallet found in this browser.</strong>
-        <ol>
-          <li>Install Phantom or Solflare (browser extension on a computer, or the app on a phone).</li>
-          <li>In the wallet's settings, switch the wallet to devnet or testnet mode.</li>
-          <li>On a phone, open this page inside the wallet app's own browser.</li>
-          <li>Then press "Look for wallets again".</li>
-        </ol>
-        <p style="margin:8px 0 0">No wallet you can connect? Open "Advanced: use a temporary browser wallet instead" below.</p>
-      </div>
+      <button type="button" class="btn primary go" id="btn-connect-main">Connect</button>
     </div>
     <div id="wallet-connected" class="wallet-connected" hidden>
       <span class="wallet-state" id="wallet-state" data-state="connected">[CONNECTED]</span>
@@ -280,7 +306,7 @@ html = f"""<!doctype html>
 {CSS}{EXTRA}</style></head>
 <body><a class="skip" href="#main">Skip to content</a>
 <header class="site"><div class="bar"><a class="brand" href="../index.html"><img src="../sumo_logo.png" alt="$SUMO logo: a navy coin with a cream sumo belt knot" width="40" height="40"><span>SUMO FROG</span></a>
-<nav aria-label="Main">{nav}</nav><span class="chip">DEVNET</span></div></header>
+<nav aria-label="Main">{nav}</nav><span class="chip">DEVNET</span><span id="wallet-header-slot" class="wallet-header-slot"></span></div></header>
 <main id="main">
 {body}
 </main>
@@ -289,6 +315,7 @@ html = f"""<!doctype html>
 <script src="../stats/sumo_config.js"></script>
 <script src="sha256.js"></script>
 <script src="solana.js"></script>
+<script src="wallet-connect.js"></script>
 <script src="mine.js"></script>
 </body></html>
 """
