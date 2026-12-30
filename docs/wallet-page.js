@@ -9,6 +9,18 @@
   if (!S || !WUI) return;
 
   const DEVNET_CHAIN = "solana:devnet";
+  const settings = typeof SUMO !== "undefined" ? SUMO : null;
+
+  // Existing temporary fee wallet only: never create one on these pages.
+  function feeAddrStr() {
+    try {
+      const hex = window.localStorage.getItem("sumo.mine.feeSecret");
+      if (!hex || !/^[0-9a-f]{128}$/i.test(hex)) return "";
+      const pub = new Uint8Array(32);
+      for (let i = 0; i < 32; i++) pub[i] = parseInt(hex.substr(64 + i * 2, 2), 16);
+      return S.b58encode(pub);
+    } catch (_) { return ""; }
+  }
   let conn = null; // { wallet, account, address, off, silent }
 
   function isUserRejection(e) {
@@ -18,38 +30,33 @@
 
   function pickDevnetAccount(accounts, preferAddress) {
     const list = Array.from(accounts || []);
-    const usable = list.filter((a) => {
-      if (!a || !a.address) return false;
-      const chains = Array.isArray(a.chains) ? a.chains : [];
-      return !chains.length || chains.indexOf(DEVNET_CHAIN) !== -1;
-    });
-    if (!usable.length) return null;
+    const ok = list.filter((a) => a && typeof a.address === "string"
+      && (!a.chains || Array.from(a.chains).indexOf(DEVNET_CHAIN) !== -1));
     if (preferAddress) {
-      const same = usable.find((a) => a.address === preferAddress);
+      const same = ok.find((a) => a.address === preferAddress);
       if (same) return same;
     }
-    return usable[0];
+    return ok[0] || null;
   }
 
   function validateAccount(account) {
     if (!account || typeof account.address !== "string") {
       return { ok: false, error: "The wallet did not return a Solana address." };
     }
-    let pk;
-    try { pk = S.b58decode(account.address); }
-    catch (_) { return { ok: false, error: "The wallet returned an invalid Solana address." }; }
-    if (pk.length !== 32 || !S.ed25519OnCurve(pk)) {
-      return { ok: false, error: "The wallet returned an invalid Solana public key." };
-    }
+    if (!settings) return { ok: false, error: "Could not load the network settings. Reload the page and try again." };
+    const check = S.validatePayoutAddress(account.address, settings, feeAddrStr());
+    if (!check.ok) return { ok: false, error: check.error };
     if (account.publicKey) {
-      const raw = account.publicKey instanceof Uint8Array
-        ? account.publicKey
-        : new Uint8Array(account.publicKey);
-      if (raw.length !== 32 || S.b58encode(raw) !== account.address) {
+      try {
+        const raw = Uint8Array.from(account.publicKey);
+        if (raw.length !== 32 || S.b58encode(raw) !== check.address) {
+          return { ok: false, error: "The wallet's account details do not match its address." };
+        }
+      } catch (_) {
         return { ok: false, error: "The wallet's account details do not match its address." };
       }
     }
-    return { ok: true, address: account.address };
+    return { ok: true, address: check.address };
   }
 
   function clearConnection() {
@@ -64,7 +71,16 @@
       clearConnection();
       return;
     }
-    if (props && Array.isArray(props.accounts)) {
+    props = props || {};
+    if (Object.prototype.hasOwnProperty.call(props, "chains")
+        && (!Array.isArray(props.chains) || props.chains.indexOf(DEVNET_CHAIN) === -1)) {
+      clearConnection(); return;
+    }
+    if (Object.prototype.hasOwnProperty.call(props, "features")) {
+      const reason = WUI.unusableReason({ name: w.name, chains: w.chains, features: props.features });
+      if (reason) { clearConnection(); return; }
+    }
+    if (props.accounts) {
       const next = pickDevnetAccount(props.accounts, conn.address);
       if (!next) { clearConnection(); return; }
       const v = validateAccount(next);

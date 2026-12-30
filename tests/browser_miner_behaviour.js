@@ -1697,6 +1697,33 @@ async function main() {
       ok("stage2: Stats respects Disconnect from Guide", (await ps.ev("document.getElementById('btn-connect-header').textContent")) === "Connect");
       await ps.close();
 
+      const blocked = ["TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", "11111111111111111111111111111111"];
+      for (const docPath of ["/mining-guide.html", "/stats/", "/whitepaper.html"]) {
+        const pb = await openDoc(docPath, { "sumo.wallet.noAutoReconnect": "1" });
+        for (const kind of ["token2022", "system", "program", "config", "mint", "account change"]) {
+          if (kind === "account change") {
+            await pb.ev("document.getElementById('btn-connect-header').click(); document.querySelector('#wallet-chooser-list button.wc-row-main').click(); true");
+            await waitFor(pb, "document.getElementById('btn-connect-header').textContent === " + JSON.stringify(shortA), 3000);
+            const wasConnected = await pb.ev("document.getElementById('btn-connect-header').textContent !== 'Connect'");
+            await pb.ev("window.__walletObj['Mock Phantom'].__emit({accounts:[{address:SUMO.program_id,chains:['solana:devnet']}]}); true");
+            ok("shared validator: " + docPath + " disconnects on a blocked account change",
+              wasConnected && await pb.ev("document.getElementById('btn-connect-header').textContent === 'Connect'"));
+            continue;
+          }
+          await pb.ev("(() => { const w = window.__walletObj['Mock Phantom']; const bad = " +
+            JSON.stringify(kind) + "; const address = bad === 'token2022' ? " + JSON.stringify(blocked[0]) +
+            " : bad === 'system' ? " + JSON.stringify(blocked[1]) +
+            " : bad === 'program' ? SUMO.program_id : bad === 'config' ? SUMO.config : SUMO.mint;" +
+            " const c = w.features['standard:connect']; w.__origConnect = w.__origConnect || c.connect;" +
+            " c.connect = async () => ({accounts:[{address,chains:['solana:devnet']}]});" +
+            " document.getElementById('btn-connect-header').click(); document.querySelector('#wallet-chooser-list button.wc-row-main').click(); return true; })()");
+          const rejected = await waitFor(pb, "(() => { const e = document.getElementById('wallet-chooser-status'); return e && !e.hidden && /Sumo Frog program address|Solana system address/.test(e.textContent); })()", 3000);
+          ok("shared validator: " + docPath + " rejects " + kind + " address",
+            rejected && await pb.ev("document.getElementById('btn-connect-header').textContent === 'Connect'"));
+          await pb.ev("(() => { const w = window.__walletObj['Mock Phantom']; w.features['standard:connect'].connect = w.__origConnect; document.getElementById('btn-wallet-chooser-close').click(); return true; })()");
+        }
+        await pb.close();
+      }
       const pw = await openDoc("/whitepaper.html", { "sumo.wallet.lastUsed": last });
       ok("stage2: Whitepaper silently reconnects when not disconnected", await waitFor(pw, "document.getElementById('btn-connect-header').textContent === " + JSON.stringify(shortA), 5000));
       await pw.close();

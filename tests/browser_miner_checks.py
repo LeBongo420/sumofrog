@@ -34,9 +34,27 @@ def main():
     ok("docs/index.html has no 'hidden devnet' wording", "hidden devnet" not in front.lower() and "hidden test page" not in front.lower())
     redir = open(os.path.join(MINE, "index.html"), encoding="utf-8").read()
     ok("docs/mine/index.html redirects to ../", 'url=../' in redir and 'href="../"' in redir)
+    for rel in ("docs/index.html", "docs/mining-guide.html", "docs/whitepaper.html", "docs/stats/index.html", "stats/index.html"):
+        phtml = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+        links = re.findall(r'<a href="https://x\.com/lebongo420" target="_blank" rel="noopener noreferrer">lebongo420</a>', phtml)
+        ok(f"{rel} links both author credits to X", len(links) == 2)
+    guide = open(os.path.join(ROOT, "docs", "mining-guide.html"), encoding="utf-8").read()
+    desktop = guide[guide.find('<details class="doc-card desktop-guide">'):]
+    before = guide[:guide.find('<details class="doc-card desktop-guide">')]
+    ok("guide starts with browser mining and links to Mine",
+       "<h1>How to mine</h1>" in guide and "Mine in your browser" in before and 'href="index.html">Go to Mine' in before)
+    ok("desktop download is inside the collapsed desktop guide",
+       '<details class="doc-card desktop-guide"><summary>Desktop miner for Windows (advanced)</summary>' in guide
+       and 'class="dl-btn secondary" href="downloads/sumo-miner-v0.6.4-devnet.zip"' in desktop.split("</details>")[0]
+       and 'class="dl-btn secondary"' not in before)
+    for rel in ("docs/mining-guide.html", "docs/whitepaper.html", "docs/stats/index.html"):
+        phtml = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+        ok(f"{rel} loads the network config once before wallet validation",
+           phtml.count("sumo_config.js") == 1 and phtml.index("sumo_config.js") < phtml.index("wallet-page.js"))
     wp_js_path = os.path.join(ROOT, "docs", "wallet-page.js")
     ok("docs/wallet-page.js exists", os.path.isfile(wp_js_path))
     wp_js = open(wp_js_path, encoding="utf-8").read()
+    ok("docs/wallet-page.js uses the shared payout validator", "S.validatePayoutAddress(" in wp_js)
     ok("docs/wallet-page.js has no banned substring", re.search(r"nonc", wp_js, re.I) is None)
     ok("docs/wallet-page.js has no innerHTML and never signs or sends",
        "innerHTML" not in wp_js and "signTransaction" not in wp_js and "sendTransaction" not in wp_js)

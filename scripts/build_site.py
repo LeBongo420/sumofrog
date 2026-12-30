@@ -255,7 +255,7 @@ PLANNED = [
 ROADMAP_NOTE = "No dates are set. This roadmap makes no claim about price, value or returns."
 ABOUT = (f'Sumo Frog is made by <a href="{X_URL}">lebongo420</a>. There is no company. There are no official Sumo Frog '
          "social media accounts, so any other account claiming to speak for the project is not official.")
-GUIDE_H1 = "Mine SUMO on Windows"
+GUIDE_H1 = "How to mine"
 GUIDE_SUB = "A step-by-step guide to the devnet test miner. It takes about five minutes and there is nothing to edit."
 
 
@@ -329,12 +329,24 @@ def guide_page():
     inner = wrap_tables(markdown.markdown(md, extensions=["tables"]))
     main_html = (
         f'<main class="page-wrap" id="main">'
-        f'<div class="page-head"><h1>{GUIDE_H1}</h1><p class="page-sub">{GUIDE_SUB}</p>'
-        f'<div class="page-actions"><a class="dl-btn" href="{ZIP}">Download desktop miner v0.6.4 (devnet)</a></div></div>'
-        f'<div class="doc-card"><div class="prose">{inner}</div></div>'
-        f'<p class="notice mobile-notice" role="note"><strong>Devnet</strong> Test $SUMO has no monetary value.</p>'
-        f'<p class="mobile-credit">Author: lebongo420 · Coin logo by Pixy</p>'
-        f'</main>'
+        f'<div class="page-head"><h1>{GUIDE_H1}</h1></div>'
+        '<div class="doc-card"><div class="prose">'
+        '<h2>Mine in your browser</h2>'
+        '<ol>'
+        '<li>Switch your wallet to devnet or testnet mode.</li>'
+        '<li>Press <strong>Connect</strong> and choose your wallet.</li>'
+        '<li>Get free devnet SOL from the <a href="https://faucet.solana.com" target="_blank" rel="noopener noreferrer">Solana faucet</a>.</li>'
+        '<li>Press <strong>Start mining</strong> and approve each block you win in your wallet.</li>'
+        '</ol>'
+        "<p>On a phone, open this site inside your wallet app's browser.</p>"
+        '<p class="page-actions"><a class="dl-btn" href="index.html">Go to Mine</a></p>'
+        '</div></div>'
+        '<details class="doc-card desktop-guide"><summary>Desktop miner for Windows (advanced)</summary>'
+        f'<div class="page-actions"><a class="dl-btn secondary" href="{ZIP}">Download desktop miner v0.6.4 (devnet)</a></div>'
+        f'<div class="prose desktop-guide-body">{inner}</div></details>'
+        '<p class="notice mobile-notice" role="note"><strong>Devnet</strong> Test $SUMO has no monetary value.</p>'
+        '<p class="mobile-credit">Author: lebongo420 · Coin logo by Pixy</p>'
+        '</main>'
     )
     html = app_shell("Mining guide · Sumo Frog ($SUMO)", "guide", main_html)
     open(os.path.join(ROOT, "docs", "mining-guide.html"), "w", encoding="utf-8").write(html)
@@ -414,7 +426,6 @@ STATS_BODY = """<main class="page-wrap" id="main">
 """
 
 STATS_SCRIPT = """
-<script src="sumo_config.js"></script>
 <script src="stats.js"></script>
 <script>
 const qs = new URLSearchParams(location.search);
@@ -915,6 +926,13 @@ svg.fill{fill:currentColor;stroke:none}
 .page-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
 .dl-btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:10px;background:var(--btn);color:var(--btn-fg);font-size:14px;font-weight:650;transition:background .12s}
 .dl-btn:hover{background:var(--btn-hover)}
+.dl-btn.secondary{background:var(--card);color:var(--fg);border:1px solid var(--line)}
+.dl-btn.secondary:hover{background:var(--panel)}
+.desktop-guide{margin-top:16px}
+.desktop-guide summary{cursor:pointer;font-size:17px;font-weight:650;color:var(--fg)}
+.desktop-guide-body{margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
+.side-credit a,.mobile-credit a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.side-credit a:hover,.mobile-credit a:hover{color:var(--accent)}
 .net-pill{display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:5px 11px;border-radius:999px;background:var(--active);border:1px solid var(--sm-border);color:var(--sm-fg);font-size:12.5px;font-weight:600}
 .net-pill::before{content:"";width:7px;height:7px;border-radius:50%;border:2px solid var(--accent)}
 
@@ -932,6 +950,8 @@ svg.fill{fill:currentColor;stroke:none}
 .prose li{margin:0 0 6px}
 .prose a{color:var(--accent);text-decoration:underline;text-underline-offset:2px;font-weight:550}
 .prose a:hover{color:var(--btn-hover)}
+.prose a.dl-btn{color:var(--btn-fg);text-decoration:none}
+.prose a.dl-btn:hover{color:var(--btn-fg);background:var(--btn-hover)}
 .prose strong{font-weight:650;color:var(--fg)}
 .prose blockquote{margin:16px 0;padding:12px 16px;background:var(--panel);border:1px solid var(--panel-line);border-left:4px solid var(--accent);border-radius:10px;color:var(--soft)}
 .prose blockquote p:last-child{margin-bottom:0}
@@ -956,7 +976,7 @@ svg.fill{fill:currentColor;stroke:none}
 .stats-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 22px}
 .stats-grid .card{width:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:650;letter-spacing:.03em;color:var(--soft)}
 .stats-grid .card b{font-size:21px;font-weight:700;letter-spacing:-.02em;color:var(--fg);font-variant-numeric:tabular-nums;line-height:1.2}
-.stats-grid .card.hi{background:var(--active);border-color:var(--sm-border);box-shadow:inset 3px 0 0 var(--accent)}
+.stats-grid .card.hi{background:var(--active);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .stats-grid .card.hi b{color:var(--sm-fg)}
 .section-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-bottom:16px}
 .section-card h2{margin:0 0 12px;font-size:17px;font-weight:650;letter-spacing:-.01em;color:var(--fg)}
@@ -1023,11 +1043,15 @@ def app_shell(title, current, main_html, *, prefix="", stats_href="stats/", extr
     )
     wallet_scripts = ""
     if include_wallet_page:
+        config_src = "sumo_config.js" if current == "stats" else f"{prefix}stats/sumo_config.js"
         wallet_scripts = (
+            f'<script src="{config_src}"></script>\n'
             f'<script src="{prefix}mine/solana.js"></script>\n'
             f'<script src="{prefix}mine/wallet-connect.js"></script>\n'
             f'<script src="{prefix}wallet-page.js"></script>\n'
         )
+    author = f'<a href="{X_URL}" target="_blank" rel="noopener noreferrer">lebongo420</a>'
+    main_html = main_html.replace('<p class="mobile-credit">Author: lebongo420', '<p class="mobile-credit">Author: ' + author)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -1049,7 +1073,7 @@ def app_shell(title, current, main_html, *, prefix="", stats_href="stats/", extr
       <div class="group">{side_g2}</div>
     </nav>
     <p class="notice" role="note"><strong>Devnet</strong><span>Test $SUMO has no monetary value.</span></p>
-    <p class="side-credit"><span class="credit-line">Author: lebongo420</span><span class="credit-line">Coin logo by Pixy</span></p>
+    <p class="side-credit"><span class="credit-line">Author: {author}</span><span class="credit-line">Coin logo by Pixy</span></p>
   </aside>
 
   <div class="main">
