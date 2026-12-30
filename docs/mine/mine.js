@@ -877,7 +877,7 @@
     }
     if (sessionActive) stopSession("Switched wallet account.");
     if (conn && conn.off) { try { conn.off(); } catch (_) {} }
-    conn = { wallet: w, account, address: check.address, off: null };
+    conn = { wallet: w, account, address: check.address, off: null, silent: !!silent };
     const events = w.features["standard:events"];
     if (events && typeof events.on === "function") {
       try {
@@ -1164,9 +1164,18 @@
       if (!signed) throw new Error("The wallet did not return a signed transaction.");
       if (signed instanceof ArrayBuffer) signed = new Uint8Array(signed);
       if (Array.isArray(signed)) signed = new Uint8Array(signed);
-      const checked = await S.checkWalletSignedTx(unsigned.bytes, signed, c.address);
+      let checked;
+      try {
+        checked = await S.checkWalletSignedTx(unsigned.bytes, signed, c.address);
+      } catch (e) {
+        checked = { ok: false, error: "Could not verify the transaction returned by the wallet." };
+      }
       exitIfAbandoned(lock);
-      if (!checked.ok) throw new Error(checked.error);
+      if (!checked || !checked.ok) {
+        const err = new Error((checked && checked.error) || "The wallet returned an invalid transaction.");
+        err.code = "WALLET_TX_REJECTED";
+        throw err;
+      }
       if (!conn || conn.address !== c.address) { log("MINE", "The connected account changed while approving. Nothing was sent."); return; }
       if (!winStillCurrent(lock)) { abortWin(lock); return; }
       // The approval may have taken a long time: reload the chain and check the blockhash before sending.
@@ -1235,6 +1244,21 @@
         return;
       }
       log("ERROR", "Submit failed: " + e.message);
+      if (e && e.code === "WALLET_TX_REJECTED") {
+        if (seq === runSeq && sessionActive && winLock === lock) {
+          const changed = /changed the transaction/.test(String(e.message || ""));
+          const message = "[STOPPED] " + (changed
+            ? "The wallet changed the transaction before signing it."
+            : "The wallet returned an invalid transaction or signature.")
+            + " Mining stopped. Nothing was sent.";
+          // This unsent win is finished; stop without reporting a cancelled wallet approval.
+          winLock = null;
+          stopSession(message.slice("[STOPPED] ".length));
+          setStatus("error", "Stopped");
+          showWalletError(message);
+        }
+        return;
+      }
       if (seq === runSeq && sessionActive) {
         setStatus("error", "Error");
         resumeWorkers();
@@ -1361,6 +1385,7 @@
       return;
     }
     if (starting || mining || winLock) return;
+    if (el.walletError.textContent.indexOf("[STOPPED] The wallet ") === 0) showWalletError("");
     starting = true;
     el.btnStart.disabled = true;
     try {
@@ -1471,6 +1496,15 @@
     window.open(FAUCET, "_blank", "noopener,noreferrer");
   });
   if (WUI) {
+    WUI.onChange(() => {
+      // An automatic connection becomes ambiguous if another wallet with the same name appears.
+      // A wallet the user chose manually stays connected.
+      if (conn && conn.silent && WUI.isDuplicateName(conn.wallet)) {
+        const message = "More than one wallet named " + String(conn.wallet.name || "wallet") + " was found. Choose which one to connect.";
+        clearConnection(message);
+        showWalletError(message);
+      }
+    });
     WUI.init({
       connect: (w, opts) => connectWallet(w, opts),
       disconnect: () => { disconnectWallet().catch((e) => log("ERROR", e.message)); },

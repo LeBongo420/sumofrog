@@ -127,7 +127,7 @@ function walletMockScript(wcfg) {
     "    window.__walletObj[spec.name] = w;",
     "    return w;",
     "  }",
-    "  const wallets = wc.wallets.map(makeWallet);\n  if (wc.duplicate) wallets.push(makeWallet(wc.wallets[0]));",
+    "  const wallets = wc.wallets.map(makeWallet);\n  if (wc.duplicate) { const full = makeWallet(wc.wallets[0]); wallets.push(full); if (wc.wallets[0].name === 'Backpack') window.__backpackWalletStandardImpl = full; }",
     "  const registerAll = (api) => { for (const w of wallets) api.register(w); };",
     "  if (wc.mode === 'late') {",
     "    window.addEventListener('load', () => setTimeout(() => {",
@@ -1341,6 +1341,314 @@ async function main() {
       ok("timeout: unfinished RPC response releases the lock", await waitFor(p, enabledStart + " && document.getElementById('btn-stop').disabled", 3000));
       ok("timeout: unfinished RPC response sends nothing and aborts", (await sends(p)) === 0 && await p.ev("window.__signals.length === 1 && window.__signals[0].aborted"));
       await stopAndClose(p);
+    }
+
+    // ---------------- wallet chooser review: duplicate names, rejected transactions, focus ----------------
+    {
+      const reg = (p, name, seed) => p.ev('(() => {' +
+        'const base = SumoWalletUI.detectedWallets()[0];' +
+        'const seed = ' + (seed || 1) + ';' +
+        'const w = { name: ' + JSON.stringify(name) + ", icon: 'data:image/png;base64,TEFURQ==', chains: ['solana:devnet'], accounts: []," +
+        "features: { 'standard:connect': { connect: async () => { window.__lateConnects = (window.__lateConnects || 0) + 1;" +
+        "const a = base.__account(seed); w.accounts = [a]; return { accounts: [a] }; } }," +
+        "'solana:signTransaction': { signTransaction: async () => [] } } };" +
+        "window.dispatchEvent(new CustomEvent('wallet-standard:register-wallet', { detail: api => api.register(w) })); return true; })()");
+      const detectedRows = async (p) => (await chooserRows(p)).filter(r => /Detected/.test(r.text));
+      const disconnected = (p) => p.ev("document.getElementById('wallet-connected').hidden");
+      const choose = (p, i) => p.ev("document.querySelectorAll('#wallet-chooser-list .wc-row')[" + i + "].querySelector('.wc-row-main').click()");
+
+      {
+        const p = await openPage({ storage: { "sumo.wallet.lastUsed": "Phantom" },
+          walletMock: { pubkeys: PUBKEYS, wallets: [
+            phantom({ name: "Phantom", seed: 2, icon: "data:image/png;base64,RkFLRQ==" }),
+            phantom({ name: "Phantom", seed: 1 }),
+            phantom({ name: "Other", seed: 1 })
+          ] } });
+        await sleep(200);
+        ok("duplicates: neither same-named wallet reconnects silently",
+          await p.ev("window.__wallet.connectCalls === 0") && await disconnected(p));
+        await openChooser(p);
+        const rows = await detectedRows(p);
+        ok("duplicates: both same-named wallets are listed separately with text labels",
+          rows.length === 3 && rows[0].name === "Phantom" && rows[1].name === "Phantom"
+          && /Same name: 1 of 2/.test(rows[0].text) && /Same name: 2 of 2/.test(rows[1].text)
+          && !/Same name/.test(rows[2].text));
+        ok("duplicates: no same-named wallet gets the Last used tag", rows.every(r => !/Last used/.test(r.text)));
+        await choose(p, 1);
+        await waitFor(p, "!document.getElementById('wallet-connected').hidden");
+        ok("duplicates: choosing the second same-named wallet connects that wallet",
+          (await p.ev("document.getElementById('wallet-addr').textContent")) === ADDR1);
+        await reg(p, "Phantom", 2);
+        await sleep(200);
+        ok("duplicates: a later duplicate keeps a manually chosen wallet connected",
+          !(await disconnected(p)) && (await p.ev("document.getElementById('wallet-addr').textContent")) === ADDR1);
+        await p.close();
+      }
+
+      {
+        const p = await openPage({ storage: { "sumo.wallet.lastUsed": "Phantom" },
+          walletMock: { pubkeys: PUBKEYS, wallets: [
+            phantom({ name: "Phantom", chains: ["solana:mainnet"] }),
+            phantom({ name: "phantom", seed: 2 })
+          ] } });
+        await openChooser(p);
+        const rows = await detectedRows(p);
+        ok("duplicates: an unavailable Phantom is still listed beside a usable one with different letter case",
+          rows.length === 2 && rows[0].disabled && !rows[1].disabled
+          && rows.every(r => /Same name/.test(r.text) && !/Last used/.test(r.text)));
+        ok("duplicates: names differing only by case block silent reconnect",
+          await p.ev("window.__wallet.connectCalls === 0") && await disconnected(p));
+        await p.close();
+      }
+
+      {
+        const p = await openPage({ storage: { "sumo.wallet.lastUsed": "Phantom", "sumo.wallet.noAutoReconnect": "1" },
+          walletMock: { pubkeys: PUBKEYS, wallets: [phantom({ name: "Phantom" })] } });
+        await openChooser(p);
+        const before = await detectedRows(p);
+        ok("duplicates: a unique Phantom still shows Last used", before.length === 1 && /Last used/.test(before[0].text));
+        await p.ev("(() => { const w = SumoWalletUI.detectedWallets()[0]; window.dispatchEvent(new CustomEvent('wallet-standard:register-wallet', { detail: api => api.register(w) })); return true; })()");
+        ok("duplicates: registering the identical wallet object again adds no row", (await detectedRows(p)).length === 1);
+        await reg(p, "Phantom", 2);
+        const after = await detectedRows(p);
+        ok("duplicates: registering a duplicate while the chooser is open updates labels and removes Last used",
+          after.length === 2 && after.every(r => /Same name: [12] of 2/.test(r.text) && !/Last used/.test(r.text)));
+        await p.close();
+      }
+
+      {
+        const p = await openPage({ storage: { "sumo.wallet.lastUsed": "Phantom" },
+          walletMock: { pubkeys: PUBKEYS, mode: "late", wallets: [
+            phantom({ name: "Phantom", seed: 2 }), phantom({ name: "Phantom", seed: 1 })
+          ] } });
+        await waitFor(p, "SumoWalletUI.detectedWallets().length === 2");
+        await sleep(200);
+        ok("duplicates: late wallets registered together do not reconnect silently",
+          await p.ev("window.__wallet.connectCalls === 0") && await disconnected(p));
+        await p.close();
+      }
+
+      {
+        const p = await openPage({ storage: { "sumo.wallet.lastUsed": "Phantom" },
+          walletMock: { pubkeys: PUBKEYS, wallets: [phantom({ name: "Phantom", connect: "hold" })] } });
+        await waitFor(p, "(window.__wallet.releaseConnect || []).length === 1");
+        await reg(p, "Phantom", 2);
+        await p.ev("window.__wallet.releaseConnect.splice(0).forEach(r => r()); true");
+        await sleep(400);
+        ok("duplicates: a duplicate arriving during silent reconnect prevents that connection",
+          await disconnected(p) && await p.ev("!window.__lateConnects"));
+        await openChooser(p);
+        const rows = await detectedRows(p);
+        ok("duplicates: after the cancelled silent reconnect both wallets can be chosen",
+          rows.length === 2 && rows.every(r => !r.disabled && !/Last used/.test(r.text)));
+        await choose(p, 1);
+        await waitFor(p, "!document.getElementById('wallet-connected').hidden");
+        ok("duplicates: manual choice after a cancelled silent reconnect works",
+          await p.ev("document.getElementById('wallet-addr').textContent") === ADDR2);
+        await p.close();
+      }
+
+      {
+        const p = await openPage({ storage: { "sumo.wallet.lastUsed": "Phantom" },
+          walletMock: { pubkeys: PUBKEYS, wallets: [phantom({ name: "Phantom" })] } });
+        const connected = await waitFor(p, "!document.getElementById('wallet-connected').hidden");
+        await reg(p, "Solflare", 2);
+        ok("duplicates: a later wallet with a different name keeps the silent connection",
+          connected && !(await disconnected(p)));
+        await reg(p, "Phantom", 2);
+        await sleep(200);
+        ok("duplicates: a later duplicate disconnects an automatically reconnected wallet and asks the user to choose",
+          await disconnected(p) && await p.ev("document.getElementById('btn-connect-header').textContent === 'Connect' && /More than one wallet named Phantom/.test(document.getElementById('wallet-error').textContent)"));
+        await reg(p, "Another", 1);
+        await sleep(200);
+        ok("duplicates: no silent reconnect happens after that",
+          await p.ev("window.__wallet.connectCalls === 1 && !window.__lateConnects") && await disconnected(p));
+        await p.close();
+      }
+
+      {
+        const p = await openPage({ storage: { "sumo.wallet.lastUsed": "Backpack" },
+          walletMock: { pubkeys: PUBKEYS, wallets: [
+            phantom({ name: "Backpack", noSign: true, seed: 2 }),
+            phantom({ name: "Backpack", seed: 1 })
+          ] } });
+        ok("Backpack: unusable placeholder is replaced and the full wallet reconnects silently",
+          await waitFor(p, "!document.getElementById('wallet-connected').hidden")
+          && (await p.ev("document.getElementById('wallet-addr').textContent")) === ADDR1);
+        await click(p, "btn-wallet-disconnect");
+        await sleep(200);
+        await openChooser(p);
+        const rows = await detectedRows(p);
+        ok("Backpack: placeholder and full wallet show as one Last used entry",
+          rows.length === 1 && !rows[0].disabled && /Last used/.test(rows[0].text) && !/Same name/.test(rows[0].text));
+        await reg(p, "Backpack", 2);
+        const more = await detectedRows(p);
+        ok("Backpack: an additional Backpack wallet reveals all entries as duplicates",
+          more.length === 3 && more.every(r => /Same name: [123] of 3/.test(r.text) && !/Last used/.test(r.text)));
+        await p.close();
+      }
+
+      {
+        const p = await openPage({ storage: { "sumo.wallet.lastUsed": "Backpack" },
+          walletMock: { pubkeys: PUBKEYS, duplicate: true, wallets: [phantom({ name: "Backpack" })] } });
+        ok("Backpack: the extension's usable early wallet and full wallet reconnect silently",
+          await waitFor(p, "!document.getElementById('wallet-connected').hidden"));
+        await p.close();
+        const q = await openPage({ storage: { "sumo.wallet.lastUsed": "Backpack" },
+          walletMock: { pubkeys: PUBKEYS, wallets: [
+            phantom({ name: "Backpack", seed: 2 }), phantom({ name: "Backpack", seed: 1 })
+          ] } });
+        await openChooser(q);
+        const rows = await detectedRows(q);
+        ok("Backpack: unrelated duplicate Backpack wallets are not merged",
+          rows.length === 2 && rows.every(r => /Same name/.test(r.text) && !/Last used/.test(r.text))
+          && await q.ev("window.__wallet.connectCalls === 0"));
+        await q.close();
+      }
+
+      for (const kind of ["changed", "appended instruction", "unsigned"]) {
+        const p = await openPage(miningCfg({ pubkeys: PUBKEYS,
+          sign: kind === "changed" ? "tamper" : kind === "unsigned" ? "unsigned" : "ok",
+          wallets: [phantom()] }));
+        await clickConnect(p, "Mock Phantom");
+        if (kind === "appended instruction") {
+          await p.ev("(" + function () {
+            const f = window.__walletObj["Mock Phantom"].features["solana:signTransaction"];
+            const original = f.signTransaction;
+            window.__appendAttempts = 0;
+            f.signTransaction = async function (input) {
+              window.__appendAttempts++;
+              const msg = Uint8Array.from(input.transaction).slice(65);
+              let o = 3; const n = msg[o++]; o += 32 * n + 32;
+              const added = new Uint8Array([msg[o + 1], 0, 1, 7]);
+              const changed = new Uint8Array(msg.length + added.length);
+              changed.set(msg); changed[o] += 1; changed.set(added, msg.length);
+              const der = new Uint8Array(48);
+              der.set([0x30, 0x2e, 2, 1, 0, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 4, 0x22, 4, 0x20]);
+              der.fill(1, 16);
+              const key = await crypto.subtle.importKey("pkcs8", der, { name: "Ed25519" }, false, ["sign"]);
+              const sig = new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, key, changed));
+              const res = new Uint8Array(65 + changed.length);
+              res[0] = 1; res.set(sig, 1); res.set(changed, 65);
+              return [{ signedTransaction: res }];
+            };
+            window.__restoreSign = () => { f.signTransaction = original; };
+            return true;
+          }.toString() + ")()");
+        }
+        await start(p);
+        const shown = await waitFor(p, "/^\\[STOPPED\\] The wallet /.test(document.getElementById('wallet-error').textContent)");
+        const visible = await p.ev("(() => { const e = document.getElementById('wallet-error'); return {" +
+          "visible: !!e.closest('#step-wallet') && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().height > 0," +
+          "text: e.textContent }; })()");
+        ok("rejected signature (" + kind + "): mining card shows a visible message that nothing was sent",
+          shown && visible.visible && /Nothing was sent/.test(visible.text)
+          && (kind === "unsigned" ? /invalid transaction or signature/.test(visible.text) : /wallet changed the transaction/.test(visible.text)));
+        const ready = await waitFor(p, "!document.getElementById('btn-start').disabled && document.getElementById('btn-stop').disabled");
+        await sleep(1500);
+        ok("rejected signature (" + kind + "): mining stops and Start is available again",
+          ready && await p.ev("document.getElementById('btn-stop').disabled && !document.getElementById('btn-start').disabled"));
+        const count = await p.ev(kind === "appended instruction" ? "window.__appendAttempts" : "window.__wallet.signRequests.length");
+        ok("rejected signature (" + kind + "): no further approvals, no resumed mining and nothing sent",
+          count === 1 && (await sends(p)) === 0 && !/Carrying on mining/.test(await logs(p))
+          && await p.ev("document.getElementById('status-badge').textContent === 'Stopped'"));
+        if (kind === "appended instruction") {
+          await p.ev("window.__restoreSign(); true");
+          await start(p);
+          ok("rejected signature: manual Start clears the message",
+            await waitFor(p, "document.getElementById('wallet-error').textContent === ''"));
+          ok("rejected signature: manual Start can send a later unchanged transaction",
+            await waitFor(p, "window.__rpcCalls.some(c => c.method === 'sendTransaction')"));
+        }
+        await stopAndClose(p);
+      }
+
+      {
+        const p = await reviewPage("wallet");
+        await p.ev("(() => { window.SumoSolana.checkWalletSignedTx = async () => { await new Promise(r => { window.__releaseCheck = r; }); return { ok: false, error: 'The wallet changed the transaction before signing it. Nothing was sent.' }; }; return true; })()");
+        await start(p);
+        await waitFor(p, "window.__wallet.signRequests.length === 1");
+        await releaseApproval(p);
+        await waitFor(p, "typeof window.__releaseCheck === 'function'");
+        await click(p, "btn-stop");
+        await waitFor(p, "!document.getElementById('btn-start').disabled");
+        await start(p);
+        const restarted = await waitFor(p, "window.__wallet.signRequests.length === 2");
+        await p.ev("window.__releaseCheck(); true");
+        await sleep(300);
+        ok("rejected signature: a late rejected result from a stopped run does not stop the new run",
+          restarted && await p.ev("!document.getElementById('btn-stop').disabled && document.getElementById('wallet-error').textContent === ''")
+          && (await sends(p)) === 0);
+        await stopAndClose(p);
+      }
+
+      {
+        const p = await openPage({ walletMock: { pubkeys: PUBKEYS, wallets: [
+          phantom({ name: "Phantom", connect: "reject" }),
+          phantom({ name: "Phantom", seed: 2, connect: "hold" }),
+          phantom({ name: "Other", connect: "error" })
+        ] } });
+        await openChooser(p);
+        const focusRow = (i) => p.ev("document.querySelectorAll('#wallet-chooser-list .wc-row')[" + i + "].querySelector('.wc-row-main').focus()");
+        const focused = () => p.ev("(() => { const a = document.activeElement; const li = a && a.closest && a.closest('#wallet-chooser-list .wc-row');" +
+          "if (li) return { row: [...document.querySelectorAll('#wallet-chooser-list .wc-row')].indexOf(li), name: li.getAttribute('data-wallet-name') };" +
+          "return { id: a && a.id }; })()");
+
+        await focusRow(1);
+        await reg(p, "Late", 1);
+        let f = await focused();
+        ok("focus: redraw keeps focus on the same duplicate wallet row", f.row === 1 && f.name === "Phantom");
+
+        const solflare = await p.ev("[...document.querySelectorAll('#wallet-chooser-list .wc-row')].findIndex(r => r.getAttribute('data-wallet-name') === 'Solflare')");
+        await focusRow(solflare);
+        await reg(p, "Another late", 1);
+        f = await focused();
+        ok("focus: redraw keeps focus on the same install link", f.name === "Solflare");
+
+        await reg(p, "Solflare", 1);
+        f = await focused();
+        ok("focus: a removed install row moves focus to Close", f.id === "btn-wallet-chooser-close");
+
+        await focusRow(2);
+        f = await p.ev("(() => { document.activeElement.click(); return document.activeElement.id; })()");
+        ok("focus: a connecting disabled row moves focus to Close", f === "btn-wallet-chooser-close");
+        await waitFor(p, "/ERROR/.test(document.getElementById('wallet-chooser-status').textContent)");
+        await sleep(100);
+        f = await focused();
+        ok("focus: after a connection error focus returns to the selected row", f.row === 2 && f.name === "Other");
+
+        await focusRow(0);
+        await p.ev("document.activeElement.click()");
+        await waitFor(p, "/CANCELLED/.test(document.getElementById('wallet-chooser-status').textContent)");
+        await sleep(100);
+        f = await focused();
+        ok("focus: cancelling a connection restores focus to the same row", f.row === 0 && f.name === "Phantom");
+
+        await focusRow(3);
+        await p.ev("(() => { const w = SumoWalletUI.detectedWallets().find(w => w.name === 'Late'); w.chains = ['solana:mainnet']; return true; })()");
+        await reg(p, "Yet another", 1);
+        f = await focused();
+        ok("focus: a row that becomes unavailable moves focus to Close", f.id === "btn-wallet-chooser-close");
+
+        await reg(p, "Final late", 1);
+        ok("focus: redraw leaves focus on Close when Close had it", (await focused()).id === "btn-wallet-chooser-close");
+
+        await click(p, "btn-wallet-chooser-close");
+        await reg(p, "After closing", 1);
+        ok("focus: registering a wallet after closing does not take focus away",
+          await p.ev("document.getElementById('wallet-chooser-backdrop').hidden && document.activeElement.id === 'btn-connect-main'"));
+        await p.close();
+      }
+
+      {
+        const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }));
+        await openChooser(p, "btn-connect-header");
+        await p.ev("(() => { const b = document.querySelector('#wallet-chooser-list .wc-row-main'); b.focus(); b.click(); })()");
+        await waitFor(p, "document.getElementById('wallet-chooser-backdrop').hidden");
+        ok("focus: successful connection still returns focus to the header button",
+          (await p.ev("document.activeElement && document.activeElement.id")) === "btn-connect-header");
+        await p.close();
+      }
     }
 
   } finally {

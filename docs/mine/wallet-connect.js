@@ -93,17 +93,48 @@
     } catch (_) { /* ignore */ }
   }
 
-  // One entry per wallet name. Backpack registers an early placeholder and later its full wallet,
-  // both named "Backpack": prefer the one that can be used.
+  const replacedBackpack = new Map();
+
+  function isBackpackImplementation(w) {
+    try { return !!window.__backpackWalletStandardImpl && window.__backpackWalletStandardImpl === w; }
+    catch (_) { return false; }
+  }
+
+  // Every distinct wallet is listed, including wallets that share a name.
+  // Only Backpack's early placeholder may be replaced by the full Backpack wallet.
   function detectedByName() {
-    const out = [];
-    for (const w of detected) {
-      const key = walletName(w).toLowerCase();
-      const i = out.findIndex((e) => e.key === key);
-      if (i === -1) out.push({ key, wallet: w });
-      else if (unusableReason(out[i].wallet) && !unusableReason(w)) out[i].wallet = w;
+    replacedBackpack.clear();
+    let wallets = detected;
+    const bp = detected.filter((w) => w.name === "Backpack");
+    if (bp.length === 2) {
+      const [first, second] = bp;
+      let keep = null, drop = null;
+      if (unusableReason(first) && !unusableReason(second)) {
+        keep = second; drop = first;
+      } else if (isBackpackImplementation(second) && !isBackpackImplementation(first)) {
+        // The current extension's early wallet forwards to its full implementation.
+        keep = !unusableReason(second) ? second : first; drop = keep === second ? first : second;
+      }
+      if (drop) {
+        replacedBackpack.set(drop, keep);
+        wallets = detected.filter((w) => w !== drop);
+      }
+    }
+    const out = wallets.map((w) => ({ key: walletName(w).toLowerCase(), wallet: w, duplicate: false }));
+    for (const e of out) {
+      const same = out.filter((x) => x.key === e.key);
+      if (same.length > 1) {
+        e.duplicate = true;
+        e.index = same.indexOf(e) + 1;
+        e.count = same.length;
+      }
     }
     return out;
+  }
+
+  function duplicateName(name) {
+    const key = String(name || "").toLowerCase();
+    return !!name && detectedByName().filter((e) => e.key === key).length > 1;
   }
 
   function el(tag, cls, text) {
@@ -287,20 +318,59 @@
     main.appendChild(iconNode(opts.name, opts.wallet));
     main.appendChild(el("span", "wc-name", opts.name));
     const tags = el("span", "wc-tags");
+    if (opts.duplicate) tags.appendChild(tag("Same name: " + opts.duplicate));
     if (opts.detected) tags.appendChild(tag("Detected"));
     if (opts.lastUsed) tags.appendChild(tag("Last used"));
     if (opts.actionLabel) tags.appendChild(tag(opts.actionLabel));
     main.appendChild(tags);
     li.appendChild(main);
     if (opts.reason) li.appendChild(el("p", "wc-reason", "[NOT AVAILABLE] " + opts.reason));
+    rowIds.set(li, opts.href ? { install: opts.name.toLowerCase() } : { wallet: opts.wallet });
     return li;
+  }
+
+  const rowIds = new WeakMap();
+
+  function sameRow(before, after) {
+    if (!before || !after) return false;
+    if (before.install !== undefined || after.install !== undefined)
+      return before.install !== undefined && before.install === after.install;
+    const w = replacedBackpack.get(before.wallet) || before.wallet;
+    return w === after.wallet;
+  }
+
+  function restoreRowFocus(before) {
+    if (!before || !ui.chooserOpen) return;
+    const match = Array.from(list.children).find((li) => sameRow(before, rowIds.get(li)));
+    const target = match && match.querySelector(".wc-row-main");
+    if (target && !target.disabled) {
+      target.focus();
+      ui.pendingFocus = null;
+    } else {
+      closeBtn.focus();
+      ui.pendingFocus = ui.busy ? before : null;
+    }
   }
 
   function renderList() {
     if (!list) return;
+    const active = document.activeElement;
+    let focused = null;
+    if (ui.chooserOpen && active) {
+      if (list.contains(active)) {
+        const li = active.closest(".wc-row");
+        if (li) focused = rowIds.get(li) || null;
+      } else if (ui.pendingFocus && active === closeBtn && !ui.busy) {
+        // The selected wallet was disabled while connecting. Return to it if it is available again.
+        focused = ui.pendingFocus;
+      } else if (ui.pendingFocus && (active === document.body || active === document.documentElement)) {
+        focused = ui.pendingFocus;
+      }
+    }
     while (list.firstChild) list.removeChild(list.firstChild);
-    const last = storageGet(LS_LAST) || "";
+    const stored = storageGet(LS_LAST) || "";
     const entries = detectedByName();
+    const last = stored && entries.filter((e) => e.key === stored.toLowerCase()).length > 1 ? "" : stored;
     const mobile = isMobile();
     const here = window.location.href.split("#")[0];
   
@@ -314,7 +384,9 @@
       const name = walletName(w);
       const reason = unusableReason(w);
       list.appendChild(row({
-        name, wallet: w, detected: true, lastUsed: name === last, usable: !reason && !ui.busy, reason,
+        name, wallet: w, detected: true, lastUsed: !e.duplicate && name === last,
+        duplicate: e.duplicate ? e.index + " of " + e.count : "",
+        usable: !reason && !ui.busy, reason,
         action: () => pick(w),
       }));
     }
@@ -331,6 +403,7 @@
         list.appendChild(row({ name: k.name, wallet: null, detected: false, lastUsed: k.name === last, usable: true, href, actionLabel: label }));
       }
     }
+    if (focused) restoreRowFocus(focused);
   }
 
   function renderStatus() {
@@ -347,6 +420,11 @@
     ui.busy = true;
     setStatus("connecting", "Approve the connection in " + walletName(w) + ".");
     renderList();
+    // Some browsers don't focus a button when it is clicked.
+    if (ui.chooserOpen && (!dialog.contains(document.activeElement))) {
+      ui.pendingFocus = { wallet: w };
+      closeBtn.focus();
+    }
     Promise.resolve()
       .then(() => ui.handlers.connect(w, { silent: false }))
       .then((res) => {
@@ -382,6 +460,7 @@
     if (!dialog || !ui.chooserOpen) return;
     backdrop.hidden = true;
     ui.chooserOpen = false;
+    ui.pendingFocus = null;
     const back = ui.lastFocus;
     ui.lastFocus = null;
     if (back && typeof back.focus === "function" && document.contains(back)) back.focus();
@@ -402,11 +481,26 @@
     }
   }
 
+  // Let wallets that register together all arrive before deciding which one to reconnect to.
+  let silentScheduled = false;
+  function scheduleSilentReconnect() {
+    if (silentScheduled || ui.silentTried) return;
+    silentScheduled = true;
+    Promise.resolve().then(() => {
+      silentScheduled = false;
+      maybeSilentReconnect();
+    });
+  }
+
   function maybeSilentReconnect() {
     if (ui.silentTried || ui.connected || !ui.handlers.connect) return;
     if (storageGet(LS_SKIP_SILENT) === "1") return;
     const last = storageGet(LS_LAST);
     if (!last) return;
+    if (duplicateName(last)) {
+      ui.silentTried = true; // ambiguous: require the user to choose for this page load
+      return;
+    }
     const entry = detectedByName().find((e) => walletName(e.wallet) === last);
     if (!entry || unusableReason(entry.wallet)) return;
     ui.silentTried = true;
@@ -416,7 +510,8 @@
   }
 
   function canAutoReconnect(w) {
-    return storageGet(LS_SKIP_SILENT) !== "1" && !!w && storageGet(LS_LAST) === walletName(w);
+    return storageGet(LS_SKIP_SILENT) !== "1" && !!w && storageGet(LS_LAST) === walletName(w)
+      && !duplicateName(walletName(w));
   }
 
   function init(handlers) {
@@ -424,7 +519,7 @@
     mainBtn = document.getElementById("btn-connect-main");
     if (mainBtn) mainBtn.addEventListener("click", () => openChooser(mainBtn));
     renderButtons();
-    maybeSilentReconnect();
+    scheduleSilentReconnect();
   }
 
   function setConnected(info) {
@@ -452,11 +547,11 @@
     // Register before discovery: already-loaded wallets register synchronously during startDiscovery().
     listeners.push(() => {
       if (ui.chooserOpen) renderList();
-      maybeSilentReconnect();
+      scheduleSilentReconnect();
     });
     startDiscovery();
     renderButtons();
-    maybeSilentReconnect();
+    scheduleSilentReconnect();
   }
 
   window.SumoWalletUI = {
@@ -466,6 +561,7 @@
     canAutoReconnect,
     markDisconnectedByUser,
     detectedWallets: () => detected.slice(),
+    isDuplicateName: (w) => !!w && duplicateName(walletName(w)),
     unusableReason,
     onChange: (fn) => { listeners.push(fn); },
     lastUsed: () => storageGet(LS_LAST) || "",
