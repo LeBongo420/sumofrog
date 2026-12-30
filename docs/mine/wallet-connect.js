@@ -95,11 +95,6 @@
 
   const replacedBackpack = new Map();
 
-  function isBackpackImplementation(w) {
-    try { return !!window.__backpackWalletStandardImpl && window.__backpackWalletStandardImpl === w; }
-    catch (_) { return false; }
-  }
-
   // Every distinct wallet is listed, including wallets that share a name.
   // Only Backpack's early placeholder may be replaced by the full Backpack wallet.
   function detectedByName() {
@@ -111,9 +106,6 @@
       let keep = null, drop = null;
       if (unusableReason(first) && !unusableReason(second)) {
         keep = second; drop = first;
-      } else if (isBackpackImplementation(second) && !isBackpackImplementation(first)) {
-        // The current extension's early wallet forwards to its full implementation.
-        keep = !unusableReason(second) ? second : first; drop = keep === second ? first : second;
       }
       if (drop) {
         replacedBackpack.set(drop, keep);

@@ -65,7 +65,7 @@ class CDP {
 }
 
 // Installed before any page script. Mocks fetch for RPC calls and records dialogs.
-const MOCK = "(async () => {})();\n(() => {\n    const cfg = __CFG__;\n    window.__rpcCalls = [];\n    window.__logHistory = [];\n    new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) { if (n.nodeType === 1 && n.tagName === 'LI' && n.parentNode && n.parentNode.id === 'activity') window.__logHistory.push(n.textContent); } }).observe(document, { childList: true, subtree: true });\n    window.__dialogs = [];\n    if (cfg.userAgent) Object.defineProperty(navigator, \"userAgent\", { get() { return cfg.userAgent; } });\n    if (cfg.maxTouchPoints !== undefined) Object.defineProperty(navigator, \"maxTouchPoints\", { get() { return cfg.maxTouchPoints; } });\n\n    window.__opened = [];\n    if (cfg.breakStorage) {\n      Object.defineProperty(window, \"localStorage\", { get() { throw new DOMException(\"blocked\", \"SecurityError\"); } });\n    } else if (!sessionStorage.getItem(\"__seeded\")) {\n      localStorage.clear();\n      for (const [k, v] of Object.entries(cfg.storage || {})) localStorage.setItem(k, v);\n      sessionStorage.setItem(\"__seeded\", \"1\");\n    }\n    window.confirm = (msg) => { window.__dialogs.push({ type: \"confirm\", msg: String(msg) }); return cfg.confirmAnswer !== false; };\n    window.alert = (msg) => { window.__dialogs.push({ type: \"alert\", msg: String(msg) }); };\n    window.open = (url, target, features) => { window.__opened.push({ url, target, features }); return null; };\n    const reply = (result) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: \"2.0\", id: 1, result }), { status: 200, headers: { \"Content-Type\": \"application/json\" } }));\n    window.fetch = (url, opts) => {\n      if (!opts || !opts.body) return Promise.reject(new Error(\"unexpected fetch \" + url));\n      const body = JSON.parse(opts.body);\n      window.__rpcCalls.push({ url: String(url), method: body.method, params: body.params });\n      if (body.method === \"simulateTransaction\" && cfg.simErr) return reply({ value: { err: cfg.simErr, logs: [] } });\n      switch (body.method) {\n        case \"getGenesisHash\": return reply(String(url).includes(\"mainnet\") ? cfg.mainnetHash : cfg.devnetHash);\n        case \"getBalance\": return cfg.balanceFails ? Promise.reject(new Error(\"offline\")) : reply({ value: cfg.feeLamports });\n        case \"getAccountInfo\": return reply({ value: cfg.configB64 ? { data: [cfg.configB64, \"base64\"], owner: \"x\", lamports: 1, executable: false } : null });\n        case \"getTokenAccountBalance\": return Promise.reject(new Error(\"no token account\"));\n        case \"getLatestBlockhash\": return reply({ value: { blockhash: \"11111111111111111111111111111111\", lastValidBlockHeight: 1 } });\n        case \"getBlockHeight\": return reply(1);\n        case \"isBlockhashValid\": return reply({ context: { slot: 1 }, value: true });\n        case \"sendTransaction\": return reply(\"5\".repeat(64));\n        case \"getSignatureStatuses\": return reply({ value: [cfg.sweepStatus || null] });\n        default: return reply(null);\n      }\n    };\n})();\n";
+const MOCK = "(async () => {})();\n(() => {\n    const cfg = __CFG__;\n    window.__rpcCalls = [];\n    window.__logHistory = [];\n    new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) { if (n.nodeType === 1 && n.tagName === 'LI' && n.parentNode && n.parentNode.id === 'activity') window.__logHistory.push(n.textContent); } }).observe(document, { childList: true, subtree: true });\n    window.__dialogs = [];\n    if (cfg.userAgent) Object.defineProperty(navigator, \"userAgent\", { get() { return cfg.userAgent; } });\n    if (cfg.maxTouchPoints !== undefined) Object.defineProperty(navigator, \"maxTouchPoints\", { get() { return cfg.maxTouchPoints; } });\n\n    if (cfg.noLocks) Object.defineProperty(navigator, \"locks\", { value: undefined, configurable: true }); else { const L = navigator.locks; if (L) { const req = L.request.bind(L); window.__lockNames = []; L.request = (name, ...rest) => { window.__lockNames.push(name); return req(name, ...rest); }; } } window.__opened = [];\n    if (cfg.breakStorage) {\n      Object.defineProperty(window, \"localStorage\", { get() { throw new DOMException(\"blocked\", \"SecurityError\"); } });\n    } else if (!sessionStorage.getItem(\"__seeded\")) {\n      if (!cfg.keepStorage) localStorage.clear();\n      for (const [k, v] of Object.entries(cfg.storage || {})) localStorage.setItem(k, v);\n      sessionStorage.setItem(\"__seeded\", \"1\");\n    }\n    window.confirm = (msg) => { window.__dialogs.push({ type: \"confirm\", msg: String(msg) }); return cfg.confirmAnswer !== false; };\n    window.alert = (msg) => { window.__dialogs.push({ type: \"alert\", msg: String(msg) }); };\n    window.open = (url, target, features) => { window.__opened.push({ url, target, features }); return null; };\n    const reply = (result) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: \"2.0\", id: 1, result }), { status: 200, headers: { \"Content-Type\": \"application/json\" } }));\n    window.fetch = (url, opts) => {\n      if (!opts || !opts.body) return Promise.reject(new Error(\"unexpected fetch \" + url));\n      const body = JSON.parse(opts.body);\n      window.__rpcCalls.push({ url: String(url), method: body.method, params: body.params });\n      if (body.method === \"simulateTransaction\" && cfg.simErr) return reply({ value: { err: cfg.simErr, logs: [] } });\n      switch (body.method) {\n        case \"getGenesisHash\": return reply(String(url).includes(\"mainnet\") ? cfg.mainnetHash : cfg.devnetHash);\n        case \"getBalance\": return cfg.balanceFails ? Promise.reject(new Error(\"offline\")) : reply({ value: cfg.feeLamports });\n        case \"getAccountInfo\": return reply({ value: cfg.configB64 ? { data: [cfg.configB64, \"base64\"], owner: \"x\", lamports: 1, executable: false } : null });\n        case \"getTokenAccountBalance\": return Promise.reject(new Error(\"no token account\"));\n        case \"getLatestBlockhash\": return reply({ value: { blockhash: \"11111111111111111111111111111111\", lastValidBlockHeight: 1 } });\n        case \"getBlockHeight\": return reply(1);\n        case \"isBlockhashValid\": return reply({ context: { slot: 1 }, value: true });\n        case \"sendTransaction\": return reply(\"5\".repeat(64));\n        case \"getSignatureStatuses\": return reply({ value: [cfg.sweepStatus || null] });\n        default: return reply(null);\n      }\n    };\n})();\n";
 // Mock Wallet Standard wallets, registered before any page script runs.
 // mode: "late" registers by dispatching wallet-standard:register-wallet after load (wallet loads after the app);
 //       otherwise the wallet listens for wallet-standard:app-ready (wallet loaded first).
@@ -182,7 +182,7 @@ async function main() {
       await sleep(150);
     }
     await sleep(300);
-    return { ev, close: () => cdp.send("Target.closeTarget", { targetId }) };
+    return { ev, send: s, close: () => cdp.send("Target.closeTarget", { targetId }) };
   }
   // Every line ever logged (recorded by a MutationObserver), so lines that scrolled out of the 80-line list still count.
   const logs = (p) => p.ev("(window.__logHistory || []).join('\\n')");
@@ -296,6 +296,10 @@ async function main() {
       ok("restored bad payout not shown as saved", (await p.ev("document.getElementById('payout-saved').hidden")) === true);
       ok("restored bad payout logged", /saved payout address was not valid/i.test(await logs(p)));
       await p.ev("document.getElementById('payout-input').value = '" + TOKEN_2022 + "'; document.getElementById('btn-payout-check').click()");
+      for (let i = 0; i < 40; i++) {
+        if ((await p.ev("document.getElementById('payout-error').style.display")) === "block") break;
+        await sleep(100);
+      }
       ok("Token-2022 rejected in the payout form", (await p.ev("document.getElementById('payout-error').style.display")) === "block");
       await p.close();
     }
@@ -713,7 +717,7 @@ async function main() {
     }
     {
       const p = await openPage({ walletMock: { pubkeys: PUBKEYS, duplicate: true, wallets: [phantom({ name: "Backpack" })] } });
-      ok("the same wallet registered twice (Backpack early placeholder) is listed once", JSON.stringify(await buttons(p)) === JSON.stringify(["Backpack"]));
+      ok("two usable Backpack wallets are both listed despite the Backpack global", JSON.stringify(await buttons(p)) === JSON.stringify(["Backpack", "Backpack"]));
       await p.close();
     }
     {
@@ -1491,9 +1495,32 @@ async function main() {
       {
         const p = await openPage({ storage: { "sumo.wallet.lastUsed": "Backpack" },
           walletMock: { pubkeys: PUBKEYS, duplicate: true, wallets: [phantom({ name: "Backpack" })] } });
-        ok("Backpack: the extension's usable early wallet and full wallet reconnect silently",
-          await waitFor(p, "!document.getElementById('wallet-connected').hidden"));
+        await sleep(300);
+        await openChooser(p);
+        const usable = await detectedRows(p);
+        ok("Backpack: two usable Backpack wallets stay separate even when the second claims the Backpack global",
+          usable.length === 2 && usable.every(r => /Same name: [12] of 2/.test(r.text) && !/Last used/.test(r.text) && !r.disabled));
+        ok("Backpack: ambiguous usable Backpack wallets do not reconnect silently",
+          await p.ev("window.__wallet.connectCalls === 0 && document.getElementById('wallet-connected').hidden"));
         await p.close();
+
+        const late = await openPage({ storage: { "sumo.wallet.lastUsed": "Backpack" },
+          walletMock: { pubkeys: PUBKEYS, wallets: [phantom({ name: "Backpack", seed: 1 })] } });
+        ok("Backpack: first usable wallet reconnects silently", await waitFor(late, "!document.getElementById('wallet-connected').hidden"));
+        await late.ev('(() => {' +
+          "const base = window.__walletObj.Backpack;" +
+          "const w = { name: 'Backpack', chains: ['solana:devnet'], accounts: [], features: {" +
+          "'standard:connect': { connect: async () => ({ accounts: [base.__account(2)] }) }," +
+          "'solana:signTransaction': { signTransaction: async () => [] } } };" +
+          "window.__backpackWalletStandardImpl = w;" +
+          "window.dispatchEvent(new CustomEvent('wallet-standard:register-wallet', { detail: api => api.register(w) })); return true; })()");
+        ok("Backpack: a later usable Backpack claiming the global disconnects the automatic connection",
+          await waitFor(late, "document.getElementById('wallet-connected').hidden", 3000));
+        await openChooser(late);
+        const lateRows = await detectedRows(late);
+        ok("Backpack: both remain visible after the later registration",
+          lateRows.length === 2 && lateRows.every(r => /Same name/.test(r.text)));
+        await late.close();
         const q = await openPage({ storage: { "sumo.wallet.lastUsed": "Backpack" },
           walletMock: { pubkeys: PUBKEYS, wallets: [
             phantom({ name: "Backpack", seed: 2 }), phantom({ name: "Backpack", seed: 1 })
@@ -1727,6 +1754,182 @@ async function main() {
       const pw = await openDoc("/whitepaper.html", { "sumo.wallet.lastUsed": last });
       ok("stage2: Whitepaper silently reconnects when not disconnected", await waitFor(pw, "document.getElementById('btn-connect-header').textContent === " + JSON.stringify(shortA), 5000));
       await pw.close();
+    }
+
+    // ---------------- 30 Dec review: shared fee wallet across tabs and Settings focus ----------------
+    {
+      const KEY = "sumo.mine.feeSecret";
+      const openTemp = (p) => p.ev("document.getElementById('temp-wallet').open = true; true");
+      const addr = (p) => p.ev("document.getElementById('fee-addr').textContent");
+      const stored = (p) => p.ev("localStorage.getItem('sumo.mine.feeSecret')");
+      const storedAddr = (p) => p.ev("(async () => { const h = localStorage.getItem('sumo.mine.feeSecret'); if (!h) return ''; const k = await SumoSolana.keypairFromSecret(Uint8Array.from(h.match(/.{2}/g).map(x => parseInt(x, 16)))); return SumoSolana.b58encode(k.publicKey); })()");
+      const delayGeneration = (p) => p.ev("(() => { const api = SumoSolana; const orig = api.generateKeypair; window.__genWaiting = 0; window.__genRelease = []; api.generateKeypair = async () => { const k = await orig(); window.__genWaiting++; await new Promise(r => window.__genRelease.push(r)); return k; }; window.__releaseGen = () => { api.generateKeypair = orig; window.__genRelease.splice(0).forEach(r => r()); }; return true; })()");
+
+      for (const noLocks of [false, true]) {
+        const label = noLocks ? "tabs without Web Locks" : "tabs with Web Locks";
+        const a = await openPage({ noLocks, feeLamports: 2000000000 });
+        const b = await openPage({ noLocks, keepStorage: true, feeLamports: 2000000000 });
+        await delayGeneration(a);
+        await delayGeneration(b);
+        await openTemp(a);
+        ok(label + ": first tab starts generating", await waitFor(a, "window.__genWaiting === 1", 3000));
+        await openTemp(b);
+        if (noLocks) {
+          ok(label + ": second tab also generates before either saves", await waitFor(b, "window.__genWaiting === 1", 3000));
+          await a.ev("window.__releaseGen(); true");
+          ok(label + ": first tab saves its wallet", await waitFor(a, "!!localStorage.getItem('sumo.mine.feeSecret')", 3000));
+          const first = await stored(a);
+          await b.ev("window.__releaseGen(); true");
+          await waitFor(b, "document.getElementById('fee-addr').textContent !== 'Not created yet'", 3000);
+          ok(label + ": second tab does not overwrite the stored wallet", (await stored(b)) === first);
+        } else {
+          await sleep(250);
+          ok(label + ": second tab waits for the lock", (await b.ev("window.__genWaiting")) === 0
+            && await a.ev("window.__lockNames.includes('sumo.mine.fee-wallet')")
+            && await b.ev("window.__lockNames.includes('sumo.mine.fee-wallet')"));
+          await a.ev("window.__releaseGen(); true");
+        }
+        ok(label + ": both tabs show the stored wallet", await waitFor(b,
+          "document.getElementById('fee-addr').textContent.length > 30", 3000)
+          && (await addr(a)) === (await storedAddr(a)) && (await addr(b)) === (await addr(a)));
+        await a.close(); await b.close();
+      }
+
+      {
+        const a = await openPage({ feeLamports: 2000000000, storage: { "sumo.mine.payout": GOOD_PAYOUT } });
+        const b = await openPage({ keepStorage: true, feeLamports: 2000000000 });
+        ok("tabs: a new tab and an existing tab load the saved wallet", (await addr(a)) === (await addr(b)) && (await addr(a)).length > 30);
+        const original = await stored(a);
+
+        // Cancelled Forget leaves the wallet alone.
+        await a.ev("window.__realConfirm = window.confirm; window.confirm = () => false; document.getElementById('btn-forget').click(); true");
+        await sleep(250);
+        ok("tabs: cancelling Forget keeps the wallet in both tabs",
+          (await stored(a)) === original && (await addr(b)) === (await storedAddr(a)));
+
+        await a.ev("window.confirm = window.__realConfirm; window.__dialogs.length = 0; document.getElementById('btn-forget').click(); true");
+        ok("tabs: Forget warns about the balance", await waitFor(a, "window.__dialogs.some(d => /may be lost/.test(d.msg))", 3000));
+        ok("tabs: Forget creates a replacement and the other tab adopts it",
+          await waitFor(a, "localStorage.getItem('sumo.mine.feeSecret') && localStorage.getItem('sumo.mine.feeSecret') !== " + JSON.stringify(original), 3000)
+          && await waitFor(b, "document.getElementById('fee-addr').textContent !== " + JSON.stringify(S.b58encode(Uint8Array.from(Buffer.from(original, "hex").subarray(32)))) + " && document.getElementById('fee-addr').textContent.length > 30", 3000)
+          && (await addr(a)) === (await storedAddr(a)) && (await addr(b)) === (await storedAddr(a)));
+        await sleep(200);
+        ok("tabs: synced wallet shows its balance", await waitFor(b, "document.getElementById('fee-sol').textContent === '2 SOL'", 3000));
+
+        await a.ev("localStorage.removeItem('sumo.mine.feeSecret'); true");
+        ok("tabs: removing the wallet clears it in the other tab without creating another",
+          await waitFor(b, "document.getElementById('fee-addr').textContent === 'Not created yet'", 3000)
+          && (await stored(b)) === null);
+        await openTemp(b);
+        await b.ev("document.getElementById('btn-refresh').click(); true");
+        ok("tabs: the user can create a new wallet after removal", await waitFor(b, "!!localStorage.getItem('sumo.mine.feeSecret')", 3000));
+        ok("tabs: the first tab picks up that new wallet", await waitFor(a, "document.getElementById('fee-addr').textContent.length > 30", 3000));
+        await a.close(); await b.close();
+      }
+
+      for (const action of ["remove", "replace", "remove while starting"]) {
+        const p = await reviewPage("temp");
+        const q = await openPage({ keepStorage: true, feeLamports: 2000000000 });
+        await p.send("Page.bringToFront");
+        // The mining tab must be visible to start; keep it visible as if the user switched back.
+        await p.ev("Object.defineProperty(document, 'hidden', { value: false, configurable: true }); true");
+        const label = "tabs: other tab " + action;
+        if (action === "remove while starting") {
+          await hold(p, "getGenesisHash");
+          await start(p);
+          ok(label + ": start is waiting", await waitFor(p, "window.__ctl.held", 3000));
+        } else {
+          await hold(p, "simulateTransaction");
+          await start(p);
+          const waiting = await waitFor(p, "window.__ctl.held");
+        if (!waiting) console.error(await logs(p));
+        ok(label + ": win is waiting before sending", waiting);
+        }
+        if (action === "replace") {
+          await q.ev("(async () => { const k = await SumoSolana.generateKeypair(); localStorage.setItem('sumo.mine.feeSecret', [...k.secretKey].map(b => b.toString(16).padStart(2, '0')).join('')); return true; })()");
+        } else {
+          await q.ev("localStorage.removeItem('sumo.mine.feeSecret'); true");
+        }
+        await waitFor(p, action === "replace"
+          ? "document.getElementById('fee-addr').textContent === " + JSON.stringify(await storedAddr(q))
+          : "document.getElementById('fee-addr').textContent === 'Not created yet'", 3000);
+        await releaseHeld(p);
+        await sleep(300);
+        ok(label + ": syncs the displayed fee wallet",
+          (await addr(p)) === ((await stored(q)) ? await storedAddr(q) : "Not created yet"));
+        ok(label + ": stops unsent temporary-wallet mining and sends nothing",
+          await p.ev("document.getElementById('btn-stop').disabled") && (await sends(p)) === 0);
+        await q.close(); await p.close();
+      }
+
+      {
+        // An already-sent transaction keeps its lock until confirmation.
+        const p = await reviewPage("temp");
+        const q = await openPage({ keepStorage: true, feeLamports: 2000000000 });
+        await p.send("Page.bringToFront");
+        await p.ev("Object.defineProperty(document, 'hidden', { value: false, configurable: true }); true");
+        await hold(p, "getSignatureStatuses");
+        await start(p);
+        ok("tabs: temporary-wallet win is sent and awaiting confirmation", await waitFor(p, "window.__ctl.held"));
+        await q.ev("localStorage.removeItem('sumo.mine.feeSecret'); true");
+        ok("tabs: sent win receives the storage change", await waitFor(p, "document.getElementById('fee-addr').textContent === 'Not created yet'", 3000));
+        ok("tabs: sent win stays locked and is not sent again",
+          (await sends(p)) === 1 && await p.ev("document.getElementById('btn-start').disabled"));
+        await releaseHeld(p);
+        ok("tabs: sent win still confirms", await waitFor(p, "(window.__logHistory || []).some(t => /Block confirmed/.test(t))", 5000));
+        await q.close(); await p.close();
+      }
+
+      {
+        const p = await openPage({ storage: { "sumo.mine.feeSecret": "unreadable" }, confirmAnswer: false });
+        ok("tabs: unreadable saved wallet is not overwritten on load",
+          (await stored(p)) === "unreadable" && /could not be read/.test(await logs(p)));
+        await p.close();
+      }
+
+      {
+        const p = await reviewPage("wallet");
+        await start(p);
+        await waitFor(p, "window.__wallet.signRequests.length === 1");
+        const q = await openPage({ keepStorage: true });
+        await q.ev("(async () => { const k = await SumoSolana.generateKeypair(); localStorage.setItem('sumo.mine.feeSecret', [...k.secretKey].map(b => b.toString(16).padStart(2, '0')).join('')); return true; })()");
+        await waitFor(p, "document.getElementById('fee-addr').textContent.length > 30", 3000);
+        ok("tabs: changing the temporary wallet does not stop connected-wallet mining",
+          await p.ev("!document.getElementById('btn-stop').disabled"));
+        await q.close(); await p.close();
+      }
+
+      {
+        const p = await openPage({});
+        const tab = async (shift) => {
+          await p.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: shift ? 8 : 0 });
+          await p.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: shift ? 8 : 0 });
+          return await p.ev("document.activeElement && document.activeElement.id || document.activeElement.tagName");
+        };
+        const inside = () => p.ev("document.getElementById('settings-dialog').contains(document.activeElement)");
+        await p.ev("document.getElementById('btn-settings').focus(); document.getElementById('btn-settings').click(); true");
+        ok("settings focus: starts on Close", (await p.ev("document.activeElement.id")) === "btn-settings-close");
+        await tab(true);
+        ok("settings focus: Shift+Tab from first control wraps to the closed backup section",
+          await p.ev("document.activeElement === document.querySelector('#temp-wallet > summary')"));
+        await tab(false);
+        ok("settings focus: Tab from last control wraps to Close", (await p.ev("document.activeElement.id")) === "btn-settings-close");
+        await p.ev("document.getElementById('temp-wallet').open = true; true");
+        await waitFor(p, "!!localStorage.getItem('sumo.mine.feeSecret')", 3000);
+        let allInside = true;
+        const seen = new Set();
+        for (let i = 0; i < 25; i++) { await tab(false); seen.add(await p.ev("document.activeElement.id")); if (!(await inside())) allInside = false; }
+        for (let i = 0; i < 25; i++) { await tab(true); if (!(await inside())) allInside = false; }
+        ok("settings focus: repeated Tab and Shift+Tab stay inside the expanded dialog",
+          allInside && seen.has("btn-forget") && seen.has("thread-range"));
+        await p.ev("document.getElementById('btn-connect-main').focus(); true");
+        ok("settings focus: focus moved outside returns to the dialog", await inside());
+        await p.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        await p.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        ok("settings focus: Escape closes and restores focus",
+          await p.ev("document.getElementById('settings-backdrop').hidden && document.activeElement.id === 'btn-settings'"));
+        await p.close();
+      }
     }
 
   } finally {

@@ -196,38 +196,139 @@
     return (Number.isInteger(v) ? String(v) : v.toFixed(4).replace(/\.?0+$/, "")) + " SUMO";
   }
 
-  let feeEnsurePromise = null;
-  async function loadFeeWallet() {
-    const skHex = storageGet(LS_FEE_SK);
-    if (skHex) {
-      try {
-        const sk = new Uint8Array(skHex.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
-        feeKp = await S.keypairFromSecret(sk);
-        return;
-      } catch (_) { /* fall through */ }
-    }
-    feeKp = await S.generateKeypair();
-    storageSet(LS_FEE_SK, [...feeKp.secretKey].map((b) => b.toString(16).padStart(2, "0")).join(""));
-    log("FEE", "Created a new temporary fee wallet in this browser.");
+  let feeStored = null; // stored value matching feeKp; null when the wallet exists only in memory
+  let feeOps = Promise.resolve();
+  let feeChangeCount = 0;
+  let sessionTemp = false;
+
+  function readFeeStorage() {
+    try { return { ok: true, value: window.localStorage.getItem(LS_FEE_SK) }; }
+    catch (_) { storageBroken = true; return { ok: false, value: null }; }
   }
-  function ensureFeeWallet() {
-    if (feeKp) return Promise.resolve(feeKp);
-    if (!feeEnsurePromise) {
-      feeEnsurePromise = loadFeeWallet().then(function () {
-        el.feeAddr.textContent = feeAddrStr();
-        if (payout) {
-          const again = S.validatePayoutAddress(payout, settings, feeAddrStr());
-          if (again.ok) payout = again.address;
-          else { payout = ""; restoredPayoutDropped = true; storageRemove(LS_PAYOUT); }
-        }
-        showPayoutUI();
+  function feeMatchesStorage() {
+    if (!feeKp) return false;
+    const s = readFeeStorage();
+    if (!s.ok) return feeStored === null;
+    return s.value === feeStored;
+  }
+  async function feeFromHex(hex) {
+    const sk = new Uint8Array(hex.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
+    return await S.keypairFromSecret(sk);
+  }
+
+  // Serialize changes to the temporary wallet in this tab and, where supported, across tabs.
+  function withFeeLock(fn) {
+    const run = feeOps.then(async () => {
+      let locks = null;
+      try { locks = navigator.locks || null; } catch (_) {}
+      if (locks && typeof locks.request === "function") {
+        return await locks.request("sumo.mine.fee-wallet", async () => await fn());
+      }
+      return await fn();
+    });
+    feeOps = run.catch(() => {});
+    return run;
+  }
+
+  async function loadFeeWalletLocked(create = true) {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const before = readFeeStorage();
+      if (before.ok && before.value !== null) {
+        let kp;
+        try { kp = await feeFromHex(before.value); }
+        catch (_) { throw new Error("The saved temporary fee wallet could not be read. It was not overwritten."); }
+        const after = readFeeStorage();
+        if (after.ok && after.value !== before.value) continue;
+        feeKp = kp;
+        feeStored = before.value;
         return feeKp;
-      }).finally(function () {
-        if (!feeKp) feeEnsurePromise = null;
-      });
-      feeReady = feeEnsurePromise.catch(function () {});
+      }
+      if (!create) return null;
+      const created = await S.generateKeypair();
+      // Another tab may have saved a wallet while this key was being generated.
+      const latest = readFeeStorage();
+      if (latest.ok && latest.value !== null) continue;
+      const hex = [...created.secretKey].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const saved = storageSet(LS_FEE_SK, hex);
+      feeKp = created;
+      feeStored = saved ? hex : null;
+      log("FEE", "Created a new temporary fee wallet in this browser.");
+      return feeKp;
     }
-    return feeEnsurePromise;
+    throw new Error("The temporary fee wallet kept changing in another tab. Reload the page and try again.");
+  }
+
+  function showLoadedFee() {
+    el.feeAddr.textContent = feeKp ? feeAddrStr() : "Not created yet";
+    if (feeKp && payout) {
+      const again = S.validatePayoutAddress(payout, settings, feeAddrStr());
+      if (again.ok) payout = again.address;
+      else { payout = ""; restoredPayoutDropped = true; storageRemove(LS_PAYOUT); }
+      if (pendingPayout && pendingPayout === feeAddrStr()) {
+        pendingPayout = null;
+        el.payoutConfirmBox.hidden = true;
+      }
+    }
+    showPayoutUI();
+  }
+
+  function clearFeeBalance() {
+    delete el.feeSol.dataset.lamports;
+    el.feeSol.textContent = "—";
+  }
+
+  // Drop the old in-memory wallet as soon as storage shows a different value.
+  function dropChangedFeeWallet() {
+    if (!feeKp || feeMatchesStorage()) return false;
+    feeChangeCount++;
+    const tempRunning = (sessionActive && sessionTemp) || (winLock && winLock.mode === "temp");
+    const walletRunning = (sessionActive && !sessionTemp) || (winLock && winLock.mode === "wallet");
+    if (tempRunning && !walletRunning) {
+      const sent = !!(winLock && winLock.sent);
+      stopSession("The temporary fee wallet changed in another tab." +
+        (sent ? " A transaction was already sent; check its status in the activity log." : ""));
+    }
+    feeKp = null;
+    feeStored = null;
+    clearFeeBalance();
+    el.feeAddr.textContent = "Not created yet";
+    updateStartEnabled();
+    return true;
+  }
+
+  function ensureFeeWallet() {
+    if (feeKp && feeMatchesStorage()) return Promise.resolve(feeKp);
+    const p = withFeeLock(async () => {
+      if (feeKp && feeMatchesStorage()) return feeKp;
+      dropChangedFeeWallet();
+      await loadFeeWalletLocked();
+      showLoadedFee();
+      return feeKp;
+    });
+    feeReady = p.catch(() => {});
+    return p;
+  }
+
+  // Adopt another tab's wallet without creating a new one.
+  function syncFeeWallet() {
+    dropChangedFeeWallet();
+    const p = withFeeLock(async () => {
+      dropChangedFeeWallet();
+      if (feeKp) return;
+      const s = readFeeStorage();
+      if (!s.ok || s.value === null) {
+        showLoadedFee();
+        updateStartEnabled();
+        return;
+      }
+      await loadFeeWalletLocked(false);
+      dropChangedFeeWallet();
+      showLoadedFee();
+      updateStartEnabled();
+      if (feeKp) log("FEE", "Loaded the temporary fee wallet saved by another tab.");
+    });
+    feeReady = p.catch(() => {});
+    return p.then(() => { if (feeKp) return refreshBalances(); return null; });
   }
 
   function feeAddrStr() {
@@ -317,13 +418,16 @@
   // The fee wallet balance is always refreshed, even when no payout address is saved yet.
   async function refreshBalances() {
     if (!feeKp) return null;
+    const current = feeKp;
     let lamports = null;
     try {
       const feeInfo = await S.rpc(rpcUrl, "getBalance", [feeAddrStr(), { commitment: "confirmed" }]);
+      if (feeKp !== current) return null;
       lamports = Number(feeInfo.value || 0);
       el.feeSol.textContent = fmtSol(lamports) + " SOL";
       el.feeSol.dataset.lamports = String(lamports);
     } catch (e) {
+      if (feeKp !== current) return null;
       delete el.feeSol.dataset.lamports;
       el.feeSol.textContent = "—";
       log("ERROR", "Balance refresh failed: " + e.message);
@@ -398,10 +502,15 @@
     if (owner && owner.abandoned) return;
     // Only the in-flight win itself may continue its own run (after confirming or discarding that win).
     if (winLock && owner !== winLock) return;
+    if (activeMode() === "temp" && feeKp && !feeMatchesStorage()) {
+      syncFeeWallet().catch((e) => log("ERROR", e.message));
+      return;
+    }
     stopWorkers();
     const generation = workerGeneration;
     const n = Number(el.threadRange.value) || 1;
     const challenge = chain.challenge;
+    sessionTemp = activeMode() !== "wallet";
     const grindPayout = activeMode() === "wallet" ? conn.address : payout;
     const payoutBytes = S.b58decode(grindPayout);
     const startGuess = BigInt("0x" + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("")) & ((1n << 62n) - 1n);
@@ -519,7 +628,7 @@
         && walletSupportsDevnet(conn.wallet) && walletSupportsConnectAndSign(conn.wallet)
         && !!pickDevnetAccount([conn.account], null);
     }
-    return !conn && activeMode() === "temp" && payout === lock.payout && feeKp === lock.feeKp;
+    return !conn && activeMode() === "temp" && payout === lock.payout && feeKp === lock.feeKp && feeMatchesStorage();
   }
 
   function abortWin(lock) {
@@ -687,6 +796,8 @@
 
   async function sweepSol() {
     if (!feeKp || !payout) return;
+    const sweepKp = feeKp;
+    const sweepChanged = () => feeKp !== sweepKp || !feeMatchesStorage();
     if (!(await requireDevnet("Sweep"))) return;
     if (!confirm("Send leftover test SOL from the fee wallet to your payout address?\n\n" + payout)) return;
     const bal = await S.rpc(rpcUrl, "getBalance", [feeAddrStr(), { commitment: "confirmed" }]);
@@ -698,6 +809,7 @@
       return;
     }
     const bh = await S.rpc(rpcUrl, "getLatestBlockhash", [{ commitment: "confirmed" }]);
+    if (sweepChanged()) throw new Error("Sweep not sent: the temporary fee wallet changed in another tab.");
     const built = await S.buildSweepTx({
       feePayer: feeKp.publicKey,
       feeSecret: feeKp.secretKey,
@@ -705,6 +817,10 @@
       lamports: amount,
       recentBlockhash: bh.value.blockhash,
     });
+    if (sweepChanged()) {
+      syncFeeWallet().catch((e) => log("ERROR", e.message));
+      throw new Error("Sweep not sent: the temporary fee wallet changed in another tab.");
+    }
     const sig = await S.rpc(rpcUrl, "sendTransaction", [
       built.base64,
       { encoding: "base64", preflightCommitment: "confirmed" },
@@ -730,7 +846,21 @@
       log("FEE", "No temporary fee wallet to forget.");
       return;
     }
-    if (!feeKp) await ensureFeeWallet();
+    if (!feeKp) {
+      try { await ensureFeeWallet(); }
+      catch (e) {
+        if (!storageGet(LS_FEE_SK)) throw e;
+        // An unreadable saved wallet can still be forgotten, after warning the user.
+      }
+    }
+    const forgetting = readFeeStorage();
+    const forgettingKp = feeKp;
+    // Do not forget a wallet that replaced the displayed one before its storage event arrived.
+    if (feeKp && !feeMatchesStorage()) {
+      await syncFeeWallet();
+      alert("The temporary fee wallet changed in another tab. Nothing was forgotten. Check the current wallet and try again.");
+      return;
+    }
     let lamports = null;
     const shown = el.feeSol.dataset.lamports;
     if (shown !== undefined && shown !== "" && Number.isFinite(Number(shown))) lamports = Number(shown);
@@ -741,14 +871,28 @@
         : "Fee wallet still has " + fmtSol(lamports) + " SOL. Sweep it first?";
       if (!confirm(what + "\n\nPress OK to forget anyway. Any devnet SOL left in this address may be lost, because this page will no longer have its key.")) return;
     } else if (!confirm("Forget this temporary fee wallet?")) return;
-    if (sessionActive) stopSession("Temporary fee wallet forgotten.");
-    else stopWorkers();
-    storageRemove(LS_FEE_SK);
-    loadFeeWallet().then(function () {
-      el.feeAddr.textContent = feeAddrStr();
-      refreshBalances();
-      log("FEE", "New temporary fee wallet created.");
+    const forgotten = await withFeeLock(async () => {
+      const now = readFeeStorage();
+      if (feeKp !== forgettingKp || (forgetting.ok && now.ok && forgetting.value !== now.value)) return false;
+      if (sessionActive) stopSession("Temporary fee wallet forgotten.");
+      else stopWorkers();
+      const removed = storageRemove(LS_FEE_SK);
+      if (!removed && now.ok && now.value !== null) throw new Error("Could not forget the temporary fee wallet: browser storage is unavailable.");
+      feeKp = null;
+      feeStored = null;
+      clearFeeBalance();
+      el.feeAddr.textContent = "Not created yet";
+      await loadFeeWalletLocked();
+      showLoadedFee();
+      return true;
     });
+    if (!forgotten) {
+      await syncFeeWallet();
+      alert("The temporary fee wallet changed in another tab. Nothing was forgotten. Check the current wallet and try again.");
+      return;
+    }
+    refreshBalances();
+    log("FEE", "New temporary fee wallet created.");
   }
 
 
@@ -1297,11 +1441,53 @@
       if (e.target === el.settingsBackdrop) closeSettings();
     });
   }
+  function settingsFocusables() {
+    const dialog = el.settingsDialog;
+    if (!dialog) return [];
+    return Array.from(dialog.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex]')).filter((n) => {
+      if (n.disabled || n.tabIndex < 0) return false;
+      if (n.type === "hidden") return false;
+      if (!n.getClientRects().length || getComputedStyle(n).visibility === "hidden") return false;
+      for (let p = n.parentElement; p && p !== dialog; p = p.parentElement) {
+        if (p.tagName === "DETAILS" && !p.open) {
+          const summary = Array.from(p.children).find((c) => c.tagName === "SUMMARY");
+          if (n !== summary) return false;
+        }
+      }
+      return true;
+    });
+  }
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && el.settingsBackdrop && !el.settingsBackdrop.hidden) {
+    if (!el.settingsBackdrop || el.settingsBackdrop.hidden) return;
+    if (e.key === "Escape") {
       e.preventDefault();
       closeSettings();
+      return;
     }
+    if (e.key === "Tab") {
+      const f = settingsFocusables();
+      const dialog = el.settingsDialog;
+      if (!f.length) { e.preventDefault(); dialog.focus(); return; }
+      const first = f[0], last = f[f.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || active === dialog || !dialog.contains(active))) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && (active === last || !dialog.contains(active))) {
+        e.preventDefault(); first.focus();
+      }
+    }
+  });
+  document.addEventListener("focusin", (e) => {
+    if (el.settingsBackdrop && !el.settingsBackdrop.hidden && el.settingsDialog && !el.settingsDialog.contains(e.target)) {
+      const f = settingsFocusables();
+      (f[0] || el.settingsDialog).focus();
+    }
+  });
+
+  window.addEventListener("storage", (e) => {
+    if (e.key !== LS_FEE_SK && e.key !== null) return;
+    try { if (e.storageArea && e.storageArea !== window.localStorage) return; } catch (_) { return; }
+    syncFeeWallet().catch((err) => log("ERROR", err.message));
   });
 
   function wireDrawer(btn, panel, showLabel, hideLabel) {
@@ -1395,6 +1581,8 @@
     if (el.walletError.textContent.indexOf("[STOPPED] The wallet ") === 0) showWalletError("");
     starting = true;
     el.btnStart.disabled = true;
+    const feeChangesAtStart = feeChangeCount;
+    const startMode = activeMode();
     try {
       if (!(await requireDevnet("Mining"))) return;
       if (activeMode() === "wallet") {
@@ -1411,6 +1599,13 @@
       if (!chain) await loadChain();
       if (winLock || sessionActive) return;
       if (activeMode() === "none") return;
+      if (startMode === "temp" || activeMode() === "temp") {
+        if (activeMode() === "temp" && (!feeKp || !feeMatchesStorage() || feeChangeCount !== feeChangesAtStart)) {
+          syncFeeWallet().catch((e) => log("ERROR", e.message));
+          log("MINE", "Mining not started: the temporary fee wallet changed in another tab.");
+          return;
+        }
+      }
       if (activeMode() === "wallet" && (!walletSupportsDevnet(conn.wallet) || !walletSupportsConnectAndSign(conn.wallet))) return;
       runSeq++;
       startWorkers();
