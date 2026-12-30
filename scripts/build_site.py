@@ -523,7 +523,7 @@ IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 DEVNET_HOST = "api.devnet.solana.com"
 # Web files copied into a publish folder. Source markdown, fonts and screens stay out.
 DOCS_PUBLISH = (
-    "index.html", "mining-guide.html", "whitepaper.html",
+    "index.html", "mining-guide.html", "whitepaper.html", "app.css",
     "sumo_logo.png", "sumo_frog_icon.png", "sumo_frog.png",
     "favicon-16.png", "favicon-32.png", "apple-touch-icon.png",
     "metadata.json",
@@ -789,6 +789,117 @@ def stage_public_site(dest, kind="devnet"):
 
 
 
+
+APP_CSS = """
+/* Sumo Frog shared app shell — Option B (light grey-white, white surfaces, strong blue accent). */
+:root{
+  --bg:#f5f7fb; --side:#ffffff; --card:#ffffff; --panel:#f1f4f9; --panel-line:#dde3ec;
+  --line:#d9dfe8; --fg:#0b1220; --soft:#3d4654; --nav:#1f2937; --active:#e8eefc; --accent:#1d4ed8;
+  --btn:#1d4ed8; --btn-hover:#1e40af; --btn-fg:#ffffff;
+  --sm-bg:#e8eefc; --sm-fg:#1e40af; --sm-border:#c7d5f7;
+  --danger-bg:#fef2f2; --danger-border:#b91c1c; --danger-fg:#7f1d1d;
+  --warn-bg:#fffbeb; --warn-border:#b45309; --warn-fg:#78350f;
+  --ok-bg:#eff6ff; --ok-border:#1d4ed8; --ok-fg:#1e3a8a;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:Inter,system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg);-webkit-font-smoothing:antialiased;line-height:1.45}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+img{image-rendering:pixelated;image-rendering:crisp-edges}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.fill{fill:currentColor;stroke:none}
+.skip{position:absolute;left:-9999px;top:8px;z-index:100;background:var(--accent);color:#fff;padding:8px 14px;border-radius:8px;font-weight:600}
+.skip:focus{left:12px}
+
+/* Shell: desktop left sidebar + main column */
+.app{display:flex;min-height:100vh}
+.side{width:232px;flex:none;display:flex;flex-direction:column;padding:18px 14px 16px;border-right:1px solid var(--line);background:var(--side)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:16px;letter-spacing:-.01em;padding:4px 10px 18px;color:var(--fg)}
+.brand img{width:32px;height:32px;border-radius:50%}
+.side nav .group{display:flex;flex-direction:column;gap:2px;padding:10px 0}
+.side nav .group + .group{border-top:1px solid var(--line)}
+.item{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;font-size:15px;font-weight:500;color:var(--nav);transition:background .12s}
+.item:hover{background:var(--panel)}
+.item.active{background:var(--active);color:var(--fg);font-weight:650;box-shadow:inset 3px 0 0 var(--accent)}
+.notice{margin-top:auto;font-size:13px;line-height:1.45;color:var(--soft);padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.notice strong{display:block;color:var(--fg);font-weight:650;margin-bottom:2px}
+.notice strong::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;border:2px solid var(--accent);margin-right:6px;vertical-align:1px}
+.side-credit{margin:10px 2px 0;font-size:11.5px;line-height:1.45;color:var(--soft)}
+
+/* Top bar */
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.top{height:60px;display:flex;align-items:center;justify-content:flex-end;padding:0 24px;border-bottom:1px solid var(--line);background:var(--bg)}
+.mobile-brand{display:none}
+.wallet-header-slot{margin-left:auto;display:inline-flex;align-items:center}
+
+/* Wallet header button & account menu (wallet-connect.js) */
+.wc-header{position:relative;display:inline-flex;align-items:center}
+.wc-header-btn{height:36px;padding:0 16px;border-radius:999px;border:1px solid var(--sm-border);background:var(--sm-bg);color:var(--sm-fg);font-size:14px;font-weight:650;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;transition:background .12s,border-color .12s}
+.wc-header-btn:hover{background:#dce6fb;border-color:#a5bff4}
+.wc-header-btn.is-connected{background:var(--card);color:var(--fg);border-color:var(--line);font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13px;font-weight:600}
+.wc-header-btn.is-connected::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.wc-menu{position:absolute;top:calc(100% + 8px);right:0;min-width:190px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 12px 30px rgba(11,18,32,.12);z-index:50;display:flex;flex-direction:column;gap:2px}
+.wc-menu[hidden]{display:none}
+.wc-menu-item{text-align:left;background:transparent;border:0;color:var(--fg);font-size:14px;font-weight:550;padding:10px 12px;border-radius:8px;cursor:pointer}
+.wc-menu-item:hover,.wc-menu-item:focus-visible{background:var(--panel)}
+
+/* Wallet chooser modal (wallet-connect.js) */
+.wc-backdrop{position:fixed;inset:0;background:rgba(11,18,32,.48);display:flex;align-items:center;justify-content:center;padding:16px;z-index:80}
+.wc-backdrop[hidden]{display:none}
+.wc-dialog{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 20px 50px rgba(11,18,32,.2);color:var(--fg)}
+.wc-dialog:focus{outline:none}
+.wc-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.wc-title{margin:0;font-size:18px;font-weight:650;letter-spacing:-.015em;color:var(--fg)}
+.wc-close{background:transparent;border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:6px 12px;font-size:13.5px;font-weight:600}
+.wc-close:hover{background:var(--panel)}
+.wc-status{margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid var(--ok-border);border-left:4px solid var(--ok-border);background:var(--ok-bg);color:var(--ok-fg);font-size:13.5px;font-weight:550}
+.wc-status[data-kind="error"]{border-color:var(--danger-border);background:var(--danger-bg);color:var(--danger-fg)}
+.wc-status[data-kind="cancelled"]{border-color:var(--warn-border);background:var(--warn-bg);color:var(--warn-fg)}
+.wc-list{display:flex;flex-direction:column;gap:8px}
+.wc-section{margin:10px 0 2px;font-size:12px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
+.wc-row{display:flex;flex-direction:column;gap:4px}
+.wc-row-main{display:flex;align-items:center;gap:12px;width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--fg);text-decoration:none;text-align:left;transition:border-color .12s,background .12s}
+.wc-row-main:hover:not(:disabled){border-color:var(--accent);background:var(--active)}
+.wc-row-main:disabled{opacity:.55;cursor:not-allowed}
+.wc-icon{width:32px;height:32px;border-radius:8px;flex:none;object-fit:contain;image-rendering:auto}
+.wc-letter{display:inline-flex;align-items:center;justify-content:center;background:var(--active);border:1px solid var(--sm-border);color:var(--sm-fg);font-weight:700;font-size:15px}
+.wc-name{font-weight:650;font-size:15px;flex:1;min-width:0;color:var(--fg)}
+.wc-tags{display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.wc-tag{font-size:11.5px;font-weight:650;padding:3px 8px;border-radius:999px;border:1px solid var(--sm-border);background:var(--card);color:var(--sm-fg)}
+.wc-reason{margin:2px 0 4px 4px;font-size:12.5px;color:var(--danger-fg);font-weight:550}
+.wc-help{margin:14px 0 0;font-size:12.5px;line-height:1.45;color:var(--soft)}
+
+/* Mobile bottom nav & notice */
+.bottom,.mobile-notice,.mobile-credit{display:none}
+@media (max-width:760px){
+  .side{display:none}
+  .app{display:block}
+  .main{min-height:100vh}
+  .top{justify-content:space-between;padding:0 16px;height:58px;background:var(--side)}
+  .mobile-brand{display:flex;padding:0}
+  .mobile-brand img{width:30px;height:30px}
+  .mobile-notice{display:block;margin:16px 0 0;width:100%;text-align:center;border:0;padding:0;background:transparent}
+  .mobile-notice strong{display:inline-block;margin:0 4px 0 0}
+  .mobile-credit{display:block;margin:6px 0 0;width:100%;text-align:center;font-size:11.5px;color:var(--soft)}
+  .bottom{display:flex;position:fixed;left:0;right:0;bottom:0;height:68px;background:var(--side);border-top:1px solid var(--line);padding:6px 4px 8px;z-index:40}
+  .bitem{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11.5px;font-weight:550;color:var(--nav);border-radius:10px}
+  .bitem svg{width:21px;height:21px}
+  .bitem.active{color:var(--fg);font-weight:700}
+  .bitem.active svg{stroke-width:2.3}
+}
+"""
+
+
+def write_app_css():
+    """Write the shared Option B app shell stylesheet to docs/app.css."""
+    fonts = font_face("Inter", "Inter-latin.woff2", "400 700") + "\n" + font_face("JetBrains Mono", "JetBrainsMono-latin.woff2", "400 700")
+    out = os.path.join(ROOT, "docs", "app.css")
+    write_file_atomic(out, fonts + "\n" + APP_CSS.lstrip())
+    print("wrote docs/app.css")
+
+
 def mine_page():
     """Rebuild docs/mine/index.html (hidden browser miner). JS assets live in docs/mine/."""
     gen = os.path.join(ROOT, "scripts", "gen_mine_page.py")
@@ -813,6 +924,7 @@ def main(argv=None):
     whitepaper_page()
     guide_page()
     stats_page()
+    write_app_css()
     mine_page()
 
 

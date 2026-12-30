@@ -39,6 +39,19 @@
     threadRange: $("thread-range"),
     threadLabel: $("thread-label"),
     hashRate: $("hash-rate"),
+    hashRateNum: $("hash-rate-num"),
+    hashRateUnit: $("hash-rate-unit"),
+    blockReward: $("block-reward"),
+    walletSummary: $("wallet-summary"),
+    btnSettings: $("btn-settings"),
+    settingsBackdrop: $("settings-backdrop"),
+    settingsDialog: $("settings-dialog"),
+    btnSettingsClose: $("btn-settings-close"),
+    btnToggleActivity: $("btn-toggle-activity"),
+    btnToggleStats: $("btn-toggle-stats"),
+    panelActivity: $("panel-activity"),
+    panelStats: $("panel-stats"),
+    tempWallet: $("temp-wallet"),
     guessNum: $("guess-num"),
     blockNum: $("block-num"),
     difficulty: $("difficulty"),
@@ -150,7 +163,32 @@
     if (r >= 1e3) return (r / 1e3).toFixed(2) + " kH/s";
     return Math.round(r) + " H/s";
   }
+  function setHashRate(r) {
+    let num, unit;
+    if (r >= 1e6) { num = (r / 1e6).toFixed(2); unit = "MH/s"; }
+    else if (r >= 1e3) { num = (r / 1e3).toFixed(2); unit = "kH/s"; }
+    else { num = String(Math.round(r)); unit = "H/s"; }
+    if (el.hashRateNum && el.hashRateUnit) {
+      el.hashRateNum.textContent = num;
+      el.hashRateUnit.textContent = unit;
+    } else {
+      el.hashRate.textContent = num + " " + unit;
+    }
+  }
+  function setBigWithUnit(node, numStr, unitStr) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+    node.appendChild(document.createTextNode(numStr + " "));
+    const u = document.createElement("span");
+    u.className = "unit";
+    u.textContent = unitStr;
+    node.appendChild(u);
+  }
+  function fmtReward(amount) {
+    const v = Number(amount) / UNIT;
+    return (Number.isInteger(v) ? String(v) : v.toFixed(4).replace(/\.?0+$/, "")) + " SUMO";
+  }
 
+  let feeEnsurePromise = null;
   async function loadFeeWallet() {
     const skHex = storageGet(LS_FEE_SK);
     if (skHex) {
@@ -163,6 +201,25 @@
     feeKp = await S.generateKeypair();
     storageSet(LS_FEE_SK, [...feeKp.secretKey].map((b) => b.toString(16).padStart(2, "0")).join(""));
     log("FEE", "Created a new temporary fee wallet in this browser.");
+  }
+  function ensureFeeWallet() {
+    if (feeKp) return Promise.resolve(feeKp);
+    if (!feeEnsurePromise) {
+      feeEnsurePromise = loadFeeWallet().then(function () {
+        el.feeAddr.textContent = feeAddrStr();
+        if (payout) {
+          const again = S.validatePayoutAddress(payout, settings, feeAddrStr());
+          if (again.ok) payout = again.address;
+          else { payout = ""; restoredPayoutDropped = true; storageRemove(LS_PAYOUT); }
+        }
+        showPayoutUI();
+        return feeKp;
+      }).finally(function () {
+        if (!feeKp) feeEnsurePromise = null;
+      });
+      feeReady = feeEnsurePromise.catch(function () {});
+    }
+    return feeEnsurePromise;
   }
 
   function feeAddrStr() {
@@ -181,6 +238,28 @@
     }
   }
 
+  function updateWalletSummary() {
+    const mode = activeMode();
+    if (mode === "wallet") {
+      const name = String(conn.wallet.name || "Wallet");
+      const solTxt = walletLamports !== null ? fmtSol(walletLamports) + " SOL" : "Checking SOL…";
+      if (el.walletSummary) el.walletSummary.textContent = name + " · " + solTxt;
+    } else if (mode === "temp") {
+      const solTxt = el.feeSol.textContent && el.feeSol.textContent !== "—" ? el.feeSol.textContent : "Checking SOL…";
+      if (el.walletSummary) el.walletSummary.textContent = "Temp wallet · " + solTxt;
+      if (el.payoutSumo.textContent && el.payoutSumo.textContent !== "—") {
+        const parts = el.payoutSumo.textContent.split(" ");
+        if (parts.length === 2) setBigWithUnit(el.walletSumo, parts[0], parts[1]);
+        else el.walletSumo.textContent = el.payoutSumo.textContent;
+      } else {
+        el.walletSumo.textContent = "—";
+      }
+    } else {
+      if (el.walletSummary) el.walletSummary.textContent = "No wallet connected";
+      el.walletSumo.textContent = "—";
+    }
+  }
+
   function updateStartEnabled() {
     let reason = "";
     const mode = activeMode();
@@ -194,14 +273,35 @@
         reason = "Fee wallet needs a little devnet SOL (open the faucet, then Refresh).";
       } else if (!chain) reason = "Loading chain state…";
     } else {
-      reason = "Connect a wallet in Step 1 (or set up the temporary browser wallet under Advanced).";
+      reason = "Connect a wallet (or set up the temporary browser wallet in Settings).";
     }
     if (winLock && !sessionActive) reason = "Waiting for the previous win to finish. Start will be available again after that.";
     el.startReason.textContent = reason;
+    // Keep the card clean when disconnected: the Connect button already tells the user what to do.
+    el.startReason.hidden = !reason || (mode === "none" && !winLock);
     el.btnStart.disabled = !!reason || sessionActive || !!winLock;
     el.btnStop.disabled = !sessionActive;
+    // Single primary button: Stop while running, Start when wallet/temp ready, Connect when disconnected.
+    const connectBtn = document.getElementById("btn-connect-main");
+    if (sessionActive) {
+      el.walletDisconnected.hidden = true;
+      if (connectBtn) connectBtn.hidden = true;
+      el.btnStart.hidden = true;
+      el.btnStop.hidden = false;
+    } else if (mode === "wallet" || mode === "temp") {
+      el.walletDisconnected.hidden = true;
+      if (connectBtn) connectBtn.hidden = true;
+      el.btnStart.hidden = false;
+      el.btnStop.hidden = true;
+    } else {
+      el.walletDisconnected.hidden = false;
+      if (connectBtn) connectBtn.hidden = false;
+      el.btnStart.hidden = true;
+      el.btnStop.hidden = true;
+    }
     el.approvalNotice.hidden = !(winLock && !winLock.abandoned && sessionActive && winLock.awaitingApproval);
     el.threadRange.disabled = sessionActive;
+    updateWalletSummary();
     showModeNote();
   }
 
@@ -266,7 +366,8 @@
     const raw = S.b64decode(info.value.data[0]);
     chain = S.decodeConfig(raw);
     el.blockNum.textContent = String(chain.blocksMined);
-    el.difficulty.textContent = chain.difficultyBits.toFixed(1) + " bits";
+    setBigWithUnit(el.difficulty, chain.difficultyBits.toFixed(1), "bits");
+    if (el.blockReward) el.blockReward.textContent = fmtReward(chain.nextReward);
     el.supply.textContent = fmtSumo(chain.totalMinted) + " / " + fmtSumo(chain.maxSupply);
     return chain;
   }
@@ -304,7 +405,7 @@
     sessionActive = true;
     runChallenge = chain.challenge;
     pausedForApproval = false;
-    setStatus("mining", "[MINING]");
+    setStatus("mining", "Mining");
     log("MINE", (activeMode() === "wallet" ? "Connected-wallet mode. " : "Temporary browser wallet mode. ") + "Started with " + n + " thread" + (n === 1 ? "" : "s") + ". Block #" + chain.blocksMined + ", difficulty " + chain.difficultyBits.toFixed(1) + " bits.");
 
     for (let i = 0; i < n; i++) {
@@ -381,7 +482,7 @@
       };
       const guess = BigInt(msg.guess);
       log("WIN", "Winning guess #" + guess.toString() + " found — submitting…");
-      setStatus("submit", "[SUBMITTING WIN]");
+      setStatus("submit", "Submitting block…");
       if (mode === "wallet") {
         submitWinWithWallet(guess, myLock).catch((e) => {
           if (myLock.abandoned) return;
@@ -396,7 +497,7 @@
       submitWin(guess, myLock).catch((e) => {
         if (myLock.abandoned) return;
         log("ERROR", "Submit failed: " + ((e && e.message) || e));
-        if (runSeq === myLock.seq) setStatus("error", "[ERROR]");
+        if (runSeq === myLock.seq) setStatus("error", "Error");
         updateStartEnabled();
       }).finally(release);
     }
@@ -418,7 +519,7 @@
     log("MINE", "Win not sent: mining stopped or the wallet, payout address or RPC changed.");
     if (lock && winLock === lock && lock.seq === runSeq) {
       if (lock.mode === "wallet" && sessionActive) stopSession("");
-      else setStatus("idle", "[IDLE]");
+      else setStatus("idle", "Not mining");
     }
   }
 
@@ -506,7 +607,7 @@
         log("MINE", expired
           ? "Guess #" + guess.toString() + " was not sent: its transaction expired. Press Start to mine again."
           : "Guess #" + guess.toString() + " was not sent: the block changed. Press Start to mine again.");
-        setStatus("idle", "[IDLE]");
+        setStatus("idle", "Not mining");
         return;
       }
       sent = true;
@@ -521,7 +622,7 @@
       if (outcome === "confirmed") {
           lock.confirmed = true;
           log("OK", "Block confirmed! Rewards go to your payout address.");
-          setStatus("idle", "[IDLE]");
+          setStatus("idle", "Not mining");
           await loadChain(lock);
           await refreshBalances();
           updateStartEnabled();
@@ -571,7 +672,7 @@
       if (lock && lock.abandoned) throw cancelledWinError();
       if (lock && isRpcTimeout(e)) throw e;
       log("ERROR", action + " blocked: " + e.message);
-      setStatus("error", "[ERROR]");
+      setStatus("error", "Error");
       return false;
     }
   }
@@ -616,6 +717,12 @@
   }
 
   async function forgetFeeWallet() {
+    await feeReady;
+    if (!feeKp && !storageGet(LS_FEE_SK)) {
+      log("FEE", "No temporary fee wallet to forget.");
+      return;
+    }
+    if (!feeKp) await ensureFeeWallet();
     let lamports = null;
     const shown = el.feeSol.dataset.lamports;
     if (shown !== undefined && shown !== "" && Number.isFinite(Number(shown))) lamports = Number(shown);
@@ -865,9 +972,9 @@
 
   function showModeNote() {
     const m = activeMode();
-    if (m === "wallet") el.modeNote.textContent = "Mode: connected wallet (" + String(conn.wallet.name || "wallet") + ", " + shortAddr(conn.address) + "). Your wallet approves each block you win.";
-    else if (m === "temp") el.modeNote.textContent = "Mode: temporary browser wallet (Advanced). Rewards go to the saved payout address.";
-    else el.modeNote.textContent = "Mode: no wallet connected yet. Connect a wallet in Step 1, or use the temporary browser wallet under Advanced.";
+    if (m === "wallet") el.modeNote.textContent = "Connected to " + String(conn.wallet.name || "wallet") + " (" + shortAddr(conn.address) + "). Your wallet asks you to approve each block you win.";
+    else if (m === "temp") el.modeNote.textContent = "Using temporary browser wallet (Settings). Rewards go to your saved payout address.";
+    else el.modeNote.textContent = "Your wallet asks you to approve each block you win.";
   }
 
   async function refreshConnectedBalances() {
@@ -890,7 +997,7 @@
         const bal = await S.rpc(rpcUrl, "getTokenAccountBalance", [ata.addressStr, { commitment: "confirmed" }]);
         sumo = Number(bal.value.amount);
       } catch (_) { sumo = 0; }
-      if (conn && conn.address === addr) el.walletSumo.textContent = fmtSumo(sumo) + " SUMO";
+      if (conn && conn.address === addr) setBigWithUnit(el.walletSumo, fmtSumo(sumo), "SUMO");
     } catch (_) {}
     const low = walletLamports !== null && walletLamports < MIN_FEE_SOL * UNIT;
     el.walletLow.hidden = !low;
@@ -906,7 +1013,7 @@
     pausedForApproval = false;
     if (!sessionActive) return;
     for (const w of workers) { try { w.postMessage({ type: "resume" }); } catch (_) {} }
-    setStatus("mining", "[MINING]");
+    setStatus("mining", "Mining");
   }
 
   // Only unsent wins can be abandoned. Once a send has begun, keep the lock until it finishes or times out.
@@ -928,7 +1035,7 @@
     sessionActive = false;
     pausedForApproval = false;
     abandonUnsentWin();
-    setStatus("idle", "[IDLE]");
+    setStatus("idle", "Not mining");
     if (reason) log("MINE", "Stopped. " + reason);
     updateStartEnabled();
   }
@@ -959,7 +1066,7 @@
       else resumeWorkers();
     };
     pauseWorkers();
-    setStatus("approve", "[PAUSED — WAITING FOR WALLET APPROVAL]");
+    setStatus("approve", "Waiting for wallet approval");
     const carryOn = (why) => {
       if (lock.abandoned || seq !== runSeq || !sessionActive) return;
       if (why) log("MINE", why + " Carrying on mining.");
@@ -1069,9 +1176,9 @@
       if (!winStillCurrent(lock)) { abortWin(lock); return; }
       if (!(await requireDevnet("Submitting a win", lock))) {
         if (lock.abandoned) return;
-        if (seq !== runSeq || !sessionActive) { abortWin(lock); setStatus("idle", "[IDLE]"); return; }
+        if (seq !== runSeq || !sessionActive) { abortWin(lock); setStatus("idle", "Not mining"); return; }
         stopSession("The RPC is not confirmed to be Solana devnet.");
-        setStatus("error", "[ERROR]");
+        setStatus("error", "Error");
         return;
       }
       // Last check before sending: nothing is awaited between this and sendTransaction.
@@ -1086,7 +1193,7 @@
         startWorkers(lock);
         return;
       }
-      setStatus("submit", "[SUBMITTING WIN]");
+      setStatus("submit", "Submitting block…");
       let sig;
       try {
         sent = true;
@@ -1123,20 +1230,72 @@
         log("ERROR", timeoutMessage(sent, lock.confirmed));
         if (seq === runSeq && sessionActive) {
           stopSession("");
-          setStatus("error", "[ERROR — DEVNET TIMED OUT]");
+          setStatus("error", "Error (devnet timed out)");
         }
         return;
       }
       log("ERROR", "Submit failed: " + e.message);
       if (seq === runSeq && sessionActive) {
-        setStatus("error", "[ERROR]");
+        setStatus("error", "Error");
         resumeWorkers();
       }
     }
   }
 
+  // ---- Settings modal & below-card drawers ----
+  let settingsLastFocus = null;
+  function openSettings() {
+    if (!el.settingsBackdrop) return;
+    settingsLastFocus = document.activeElement;
+    el.settingsBackdrop.hidden = false;
+    if (el.btnSettings) el.btnSettings.setAttribute("aria-expanded", "true");
+    if (el.btnSettingsClose) el.btnSettingsClose.focus();
+  }
+  function closeSettings() {
+    if (!el.settingsBackdrop || el.settingsBackdrop.hidden) return;
+    el.settingsBackdrop.hidden = true;
+    if (el.btnSettings) el.btnSettings.setAttribute("aria-expanded", "false");
+    const back = settingsLastFocus;
+    settingsLastFocus = null;
+    if (back && typeof back.focus === "function" && document.contains(back)) back.focus();
+  }
+  if (el.btnSettings) el.btnSettings.addEventListener("click", openSettings);
+  if (el.btnSettingsClose) el.btnSettingsClose.addEventListener("click", closeSettings);
+  if (el.settingsBackdrop) {
+    el.settingsBackdrop.addEventListener("mousedown", (e) => {
+      if (e.target === el.settingsBackdrop) closeSettings();
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && el.settingsBackdrop && !el.settingsBackdrop.hidden) {
+      e.preventDefault();
+      closeSettings();
+    }
+  });
+
+  function wireDrawer(btn, panel, showLabel, hideLabel) {
+    if (!btn || !panel) return;
+    btn.addEventListener("click", () => {
+      const opening = panel.hidden;
+      panel.hidden = !opening;
+      btn.setAttribute("aria-pressed", opening ? "true" : "false");
+      btn.textContent = opening ? hideLabel : showLabel;
+    });
+  }
+  wireDrawer(el.btnToggleActivity, el.panelActivity, "Show activity", "Hide activity");
+  wireDrawer(el.btnToggleStats, el.panelStats, "Show stats", "Hide stats");
+
+  if (el.tempWallet) {
+    el.tempWallet.addEventListener("toggle", () => {
+      if (el.tempWallet.open && !feeKp) {
+        ensureFeeWallet().then(() => refreshBalances()).catch((e) => log("ERROR", e.message));
+      }
+    });
+  }
+
   // ---- UI wiring ----
-  el.btnPayoutCheck.addEventListener("click", () => {
+  el.btnPayoutCheck.addEventListener("click", async () => {
+    await ensureFeeWallet();
     el.payoutError.textContent = "";
     el.payoutError.style.display = "none";
     const r = S.validatePayoutAddress(el.payoutInput.value, settings, feeAddrStr());
@@ -1174,6 +1333,7 @@
   });
 
   el.btnCopyFee.addEventListener("click", async () => {
+    await ensureFeeWallet();
     try {
       await navigator.clipboard.writeText(feeAddrStr());
       log("FEE", "Fee wallet address copied.");
@@ -1185,10 +1345,10 @@
     window.open(FAUCET, "_blank", "noopener,noreferrer");
   });
   el.btnRefresh.addEventListener("click", () => {
-    refreshBalances().then(() => loadChain()).catch((e) => log("ERROR", e.message));
+    ensureFeeWallet().then(() => refreshBalances()).then(() => loadChain()).catch((e) => log("ERROR", e.message));
   });
   el.btnSweep.addEventListener("click", () => {
-    sweepSol().catch((e) => { log("ERROR", e.message); alert(e.message); });
+    ensureFeeWallet().then(() => sweepSol()).catch((e) => { log("ERROR", e.message); alert(e.message); });
   });
   el.btnForget.addEventListener("click", () => {
     forgetFeeWallet().catch((e) => log("ERROR", e.message));
@@ -1245,10 +1405,10 @@
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       el.bgNotice.hidden = false;
-      if (mining) setStatus("paused", "[PAUSED — TAB IN BACKGROUND]");
+      if (mining) setStatus("paused", "Paused (background tab)");
     } else {
       el.bgNotice.hidden = true;
-      if (mining) setStatus("mining", "[MINING]");
+      if (mining) setStatus("mining", "Mining");
     }
   });
 
@@ -1321,17 +1481,12 @@
 
   // boot
   el.rpcInput.value = rpcUrl;
-  setStatus("idle", "[IDLE]");
-  const feeLoading = loadFeeWallet();
+  setStatus("idle", "Not mining");
+  const hasSavedTemp = !!(storageGet(LS_FEE_SK) || payout);
+  const feeLoading = hasSavedTemp ? ensureFeeWallet() : Promise.resolve(null);
   feeReady = feeLoading.catch(function () {});
   feeLoading.then(function () {
-    el.feeAddr.textContent = feeAddrStr();
-    if (payout) {
-      // Check again now that the fee wallet is known (a saved payout must not be the fee wallet).
-      const again = S.validatePayoutAddress(payout, settings, feeAddrStr());
-      if (again.ok) payout = again.address;
-      else { payout = ""; restoredPayoutDropped = true; storageRemove(LS_PAYOUT); }
-    }
+    if (!feeKp) el.feeAddr.textContent = "Not created yet";
     showPayoutUI();
     log("BOOT", "Devnet browser miner ready. Network: " + settings.network + ".");
     if (storageBroken) log("WARN", "Browser storage is unavailable, so the fee wallet and payout address will not be remembered after a reload.");
@@ -1353,13 +1508,14 @@
       log("CHAIN", "Loaded block #" + chain.blocksMined + ", difficulty " + chain.difficultyBits.toFixed(1) + " bits.");
     }, function (e) {
       log("ERROR", e.message);
-      setStatus("error", "[ERROR]");
+      setStatus("error", "Error");
     });
   }).then(function () {
-    // Always read the fee wallet balance, even if chain state failed to load or no payout is saved.
-    return refreshBalances();
+    // Whenever a temporary fee wallet exists, always read its balance even if no payout is saved.
+    if (feeKp) return refreshBalances();
+    return null;
   }).catch(function (e) {
     log("ERROR", e.message);
-    setStatus("error", "[ERROR]");
+    setStatus("error", "Error");
   }).finally(updateStartEnabled);
 })();

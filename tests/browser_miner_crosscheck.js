@@ -209,8 +209,8 @@ function fromHex(h) { return Uint8Array.from(Buffer.from(h, "hex")); }
     console.log("OK solders signed reference equals the stored vector tx");
   }
 
-  if (!/class="hero mine-hero"/.test(html) || !/\.mine-hero > \.inner\.mine-hero-inner \{ display: flex; flex-direction: column;/.test(html)) {
-    throw new Error("hero single column");
+  if (!/href="\.\.\/app\.css"/.test(html) || !/class="app"/.test(html) || !/id="mine-title"/.test(html) || !/id="btn-settings"/.test(html)) {
+    throw new Error("option B app shell");
   }
-  console.log("OK mine hero uses a single-column layout");
+  console.log("OK mine page uses the Option B app shell layout");
 })().catch((e) => { console.error(e); process.exit(1); });

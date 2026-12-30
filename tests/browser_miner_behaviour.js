@@ -191,7 +191,23 @@ async function main() {
 
   try {
     {
+      // Lazy fee wallet: a clean page load must not generate a temporary fee wallet until the user opens the backup section.
       const p = await openPage({ feeLamports: 1500000000 });
+      ok("clean load does not create temporary fee wallet", (await p.ev("localStorage.getItem('sumo.mine.fee_sk')")) === null);
+      ok("primary button is Connect when disconnected", (await p.ev("!document.getElementById('btn-connect-main').hidden && document.getElementById('btn-start').hidden && document.getElementById('btn-stop').hidden")) === true);
+      // Settings modal opens and closes cleanly
+      await p.ev("document.getElementById('btn-settings').click()");
+      ok("settings button opens settings modal", (await p.ev("document.getElementById('settings-backdrop').hidden")) === false);
+      await p.ev("document.getElementById('btn-settings-close').click()");
+      ok("settings Close closes modal", (await p.ev("document.getElementById('settings-backdrop').hidden")) === true);
+      // Activity & stats toggles
+      await p.ev("document.getElementById('btn-toggle-activity').click()");
+      ok("Show activity opens activity drawer", (await p.ev("!document.getElementById('panel-activity').hidden && document.getElementById('btn-toggle-activity').getAttribute('aria-pressed') === 'true'")) === true);
+      await p.ev("document.getElementById('btn-toggle-stats').click()");
+      ok("Show stats opens stats drawer", (await p.ev("!document.getElementById('panel-stats').hidden && document.getElementById('btn-toggle-stats').getAttribute('aria-pressed') === 'true'")) === true);
+      // Opening the temporary wallet backup creates the fee wallet and fetches its SOL balance even with no payout saved
+      await p.ev("document.getElementById('temp-wallet').open = true; document.getElementById('temp-wallet').dispatchEvent(new Event('toggle'))");
+      await sleep(500);
       const fee = await p.ev("document.getElementById('fee-sol').textContent + '|' + document.getElementById('fee-sol').dataset.lamports");
       ok("fee wallet SOL shown with no payout saved (" + fee + ")", fee === "1.500000 SOL|1500000000");
       ok("fee balance fetched with no payout saved", (await calls(p)).some((c) => c.method === "getBalance"));
@@ -203,6 +219,7 @@ async function main() {
     }
     {
       const p = await openPage({ feeLamports: 0 });
+      await p.ev("document.getElementById('temp-wallet').open = true; document.getElementById('temp-wallet').dispatchEvent(new Event('toggle'))"); await sleep(500);
       await p.ev("delete document.getElementById('fee-sol').dataset.lamports; window.__rpcCalls.length = 0; document.getElementById('btn-forget').click()");
       await sleep(400);
       ok("forget refetches an unknown fee balance", (await calls(p)).some((c) => c.method === "getBalance"));
@@ -212,6 +229,7 @@ async function main() {
     }
     {
       const p = await openPage({ balanceFails: true });
+      await p.ev("document.getElementById('temp-wallet').open = true; document.getElementById('temp-wallet').dispatchEvent(new Event('toggle'))"); await sleep(500);
       await p.ev("document.getElementById('btn-forget').click()");
       await sleep(500);
       const d = await p.ev("window.__dialogs");
@@ -398,15 +416,15 @@ async function main() {
       await p.ev("document.getElementById('wallet-chooser-backdrop').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))");
       ok("backdrop click closes the chooser", (await p.ev("document.getElementById('wallet-chooser-backdrop').hidden")) === true);
       ok("no wallet: no detected rows", (await buttons(p)).length === 0);
-      ok("connect wallet is Step 1", /Step 1 — Connect your wallet/.test(await p.ev("document.getElementById('step-wallet').querySelector('h2').textContent")));
+      ok("mine card heading is Mine", (await p.ev("document.getElementById('mine-title').textContent")) === "Mine");
       ok("temporary wallet section is collapsed by default", (await p.ev("document.getElementById('temp-wallet').open")) === false);
       ok("temporary wallet section has the requested summary",
-        (await p.ev("document.querySelector('#temp-wallet > summary').textContent")) === "Advanced: use a temporary browser wallet instead");
+        (await p.ev("document.querySelector('#temp-wallet > summary').textContent")) === "Temporary browser wallet (backup)");
       ok("temporary wallet section still holds payout, fee wallet, sweep and forget",
         await p.ev("['payout-input','fee-addr','btn-sweep','btn-forget','btn-copy-fee'].every(id => document.getElementById('temp-wallet').contains(document.getElementById(id)))"));
       ok("page tells people the wallet asks to approve each block won",
         /approve each block you win/.test(await p.ev("document.getElementById('step-wallet').textContent")));
-      ok("start asks to connect a wallet first", /Connect a wallet in Step 1/.test(await p.ev("document.getElementById('start-reason').textContent")));
+      ok("start asks to connect a wallet first", /Connect a wallet/.test(await p.ev("document.getElementById('start-reason').textContent")));
       await p.close();
     }
     {
@@ -448,14 +466,14 @@ async function main() {
       ok("connected address shown", (await p.ev("document.getElementById('wallet-addr').textContent")) === ADDR1);
       ok("rewards go to the connected address by default", (await p.ev("document.getElementById('wallet-reward').textContent")) === ADDR1);
       ok("connected wallet devnet SOL shown", (await p.ev("document.getElementById('wallet-sol').textContent")) === "2.000000 SOL");
-      ok("mode note says connected wallet", /Mode: connected wallet \(Mock Phantom/.test(await p.ev("document.getElementById('mode-note').textContent")));
+      ok("mode note says connected wallet", /Connected to Mock Phantom/.test(await p.ev("document.getElementById('mode-note').textContent")));
+      ok("block reward computed live from chain state", (await p.ev("document.getElementById('block-reward').textContent")) === "1 SUMO");
       ok("start enabled once connected and funded", (await p.ev("document.getElementById('btn-start').disabled")) === false);
 
       await p.ev("window.__rpcCalls.length = 0; document.getElementById('btn-start').click()");
       const asked = await waitFor(p, "window.__wallet.signRequests.length > 0");
       ok("winning guess asks the connected wallet to sign", asked);
-      ok("hashing paused while waiting for approval", /\[PAUSED — WAITING FOR WALLET APPROVAL\]/.test(await p.ev("document.getElementById('status-badge').textContent"))
-        || /SUBMITTING|IDLE|MINING/.test(await p.ev("document.getElementById('status-badge').textContent")));
+      ok("hashing paused while waiting for approval", /Waiting for wallet approval|Submitting|Not mining|Mining/.test(await p.ev("document.getElementById('status-badge').textContent")));
       const reqs = await p.ev("window.__wallet.signRequests");
       const req = reqs[0];
       ok("sign request uses chain solana:devnet", req.chain === "solana:devnet");
@@ -609,7 +627,7 @@ async function main() {
         await sleep(2500);
         ok("held approval: only one approval request while it is open", (await p.ev("window.__wallet.signRequests.length")) === 1);
         ok("held approval: only one 'found' line while it is open", (await countLog(p, "/Winning guess #\\d+ found/")) === 1);
-        ok("held approval: status says waiting for wallet approval", (await p.ev("document.getElementById('status-badge').textContent")) === "[PAUSED — WAITING FOR WALLET APPROVAL]");
+        ok("held approval: status says waiting for wallet approval", (await p.ev("document.getElementById('status-badge').textContent")) === "Waiting for wallet approval");
         ok("held approval: nothing sent before approval", !(await calls(p)).some((c) => c.method === "sendTransaction"));
         await p.ev("window.__wallet.held.splice(0).forEach(r => r())");
         const sent = await waitFor(p, "window.__rpcCalls.some(c => c.method === 'sendTransaction')");
@@ -634,7 +652,7 @@ async function main() {
       const p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { storage: { "sumo.mine.payout": GOOD_PAYOUT } }));
       ok("with a saved payout and no connection, mode is the temporary wallet", /temporary browser wallet/.test(await p.ev("document.getElementById('mode-note').textContent")));
       await clickConnect(p, "Mock Phantom");
-      ok("connecting switches to connected-wallet mode", /Mode: connected wallet/.test(await p.ev("document.getElementById('mode-note').textContent")));
+      ok("connecting switches to connected-wallet mode", /Connected to Mock Phantom/.test(await p.ev("document.getElementById('mode-note').textContent")));
       await p.close();
     }
 
@@ -1091,7 +1109,7 @@ async function main() {
         await p.ev("(() => { const w = window.__walletObj['Mock Phantom']; const f = Object.assign({}, w.features); delete f['solana:signTransaction']; w.features = f; w.__emit({features:f}); return true; })()");
       }
       const reason = kind === "chains" ? "/no longer supports Solana devnet/" : "/no longer supports signing Solana transactions/";
-      ok("review: " + kind + "-only change disconnects the wallet", await p.ev("document.getElementById('wallet-connected').hidden && !document.getElementById('wallet-disconnected').hidden"));
+      ok("review: " + kind + "-only change disconnects the wallet", await p.ev("document.getElementById('wallet-connected').hidden && document.getElementById('btn-connect-header').textContent === 'Connect'"));
       ok("review: " + kind + "-only change stops mining", await p.ev("document.getElementById('btn-stop').disabled"));
       ok("review: " + kind + "-only change explains why", await hasLog(p, reason) && await p.ev(reason + ".test(document.getElementById('wallet-error').textContent)"));
       await releaseApproval(p);
@@ -1162,8 +1180,8 @@ async function main() {
 
     // ---------------- cancelling unsent wins and RPC time limits ----------------
     const enabledStart = "!document.getElementById('btn-start').disabled";
-    const approvalHint = "(() => { const h = document.getElementById('approval-notice'); return !!h && !h.hidden && getComputedStyle(h).display !== 'none' && /Press Stop Mining to cancel/.test(h.textContent); })()";
-    const waitingApproval = "!document.getElementById('btn-stop').disabled && document.getElementById('status-badge').textContent.includes('WAITING FOR WALLET APPROVAL')";
+    const approvalHint = "(() => { const h = document.getElementById('approval-notice'); return !!h && !h.hidden && getComputedStyle(h).display !== 'none' && /Press Stop mining to cancel/i.test(h.textContent); })()";
+    const waitingApproval = "!document.getElementById('btn-stop').disabled && document.getElementById('status-badge').textContent.includes('Waiting for wallet approval')";
 
     {
       const p = await reviewPage("wallet");

@@ -391,6 +391,7 @@
     const c = ui.connected;
     if (headerBtn) {
       headerBtn.textContent = c ? shortAddr(c.address) : "Connect";
+      headerBtn.classList.toggle("is-connected", !!c);
       headerBtn.setAttribute("aria-label", c ? "Connected wallet " + shortAddr(c.address) + ", open wallet menu" : "Connect");
       headerBtn.setAttribute("aria-haspopup", c ? "menu" : "dialog");
       if (!c) headerBtn.removeAttribute("aria-expanded");
