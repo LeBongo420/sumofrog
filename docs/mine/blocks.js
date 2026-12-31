@@ -37,14 +37,18 @@
     if (raw.length !== EVENT_LEN) return null;
     for (let i = 0; i < 8; i++) if (raw[i] !== BLOCK_MINED_DISC[i]) return null;
     let o = 8;
-    const block = readU64(raw, o); o += 8;
+    // The event stores blocks_mined after the program increments it. The site's "Devnet block"
+    // counter and the miner name the block being mined by the count before it was solved,
+    // starting at #0. Show that same number: the block this miner won.
+    const height = readU64(raw, o); o += 8;
     const miner = b58encode(raw.slice(o, o + 32)); o += 32;
     o += 8; // guess #, not shown
     const reward = readU64(raw, o); o += 8;
     o += 8; // total minted
     o += 8; // target
     const timestamp = readI64(raw, o);
-    if (block < 1n) return null;
+    if (height < 1n) return null;
+    const block = height - 1n;
     return { block: block.toString(), miner, reward: reward.toString(), timestamp: Number(timestamp) };
   }
 
@@ -153,7 +157,62 @@
 
   const FIRST_WIN_NOTE = "Your first win includes a one-time deposit of about 0.00075 SOL to open your $SUMO account. It stays in your own account. Later wins only pay the tiny network fee.";
 
+  const FEED_LIMIT = 10;
+  // Read at load time by the page; the defaults keep a fresh visit well under public RPC limits.
+  const FEED_TIMING = { start: 500, spacing: 600, backoff: 2000, retries: 3 };
+
+  function isRateLimited(e) {
+    if (!e) return false;
+    if (typeof e === "object" && (String(e.status) === "429" || String(e.code) === "429")) return true;
+    return /429|rate.?limit|too many requests/i.test(String((e && e.message) || e || ""));
+  }
+
+  // Fetch only the latest transactions, one at a time. Cached results (including non-mining
+  // transactions, stored as null) are reused. A 429 retries the same request only.
+  async function loadFeed(o) {
+    const timing = Object.assign({}, FEED_TIMING, o.timing || {});
+    const sleep = o.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    const cache = o.cache;
+
+    async function request(method, params, initialWait) {
+      let wait = initialWait;
+      for (let attempt = 0; ; attempt++) {
+        if (wait > 0) await sleep(wait);
+        try {
+          return await o.rpc(method, params);
+        } catch (e) {
+          if (!isRateLimited(e) || attempt >= timing.retries) throw e;
+          wait = timing.backoff * Math.pow(2, attempt);
+        }
+      }
+    }
+
+    const sigs = await request("getSignaturesForAddress",
+      [o.config, { limit: FEED_LIMIT, commitment: "confirmed" }], o.initial ? timing.start : 0);
+    if (!Array.isArray(sigs)) throw new Error("Unexpected signature list.");
+
+    const seen = new Set();
+    for (const s of sigs.slice(0, FEED_LIMIT)) {
+      if (!s || !s.signature || seen.has(s.signature)) continue;
+      seen.add(s.signature);
+      if (s.err) { cache[s.signature] = null; continue; }
+      if (Object.prototype.hasOwnProperty.call(cache, s.signature)) {
+        if (cache[s.signature] && o.onUpdate) o.onUpdate(cache[s.signature], true);
+        continue;
+      }
+      const tx = await request("getTransaction",
+        [s.signature, { encoding: "json", commitment: "confirmed", maxSupportedTransactionVersion: 0 }],
+        timing.spacing);
+      // Not available yet: don't remember it as "not a block", so the next refresh tries again.
+      if (!tx) continue;
+      const parsed = parseMinedTransaction(tx, s.signature);
+      cache[s.signature] = parsed;
+      if (o.onUpdate) o.onUpdate(parsed, false);
+    }
+  }
+
   const api = {
+    FEED_LIMIT, FEED_TIMING, isRateLimited, loadFeed,
     BLOCK_MINED_DISC, decodeBlockMined, parseMinedTransaction, mergeBlocks, blocksForWallet,
     sumRewards, formatSumo, shortAddress, timeAgo, tokenAccountState,
     classifyWalletApprovalError, approvalMessage, FIRST_WIN_NOTE, b58encode,

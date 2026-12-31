@@ -1466,10 +1466,12 @@
   // ---- First-win token account note, recent blocks, your blocks ----
   const FIRST_WIN_NOTE = Blocks ? Blocks.FIRST_WIN_NOTE
     : "Your first win includes a one-time deposit of about 0.00075 SOL to open your $SUMO account. It stays in your own account. Later wins only pay the tiny network fee.";
-  const FEED_SIG_LIMIT = 40;
+  const FEED_SIG_LIMIT = Blocks ? Blocks.FEED_LIMIT : 10;
   const FEED_SHOW = 8;
+  const FEED_KEEP = 40; // Keep earlier cached wins for Your blocks without fetching more.
   const FEED_MS = 45000;
-  const FEED_CACHE_KEY = "sumo.mine.blockCache.v1";
+  const FEED_CACHE_KEY = "sumo.mine.blockCache.v2";
+  const OLD_FEED_CACHE_KEY = "sumo.mine.blockCache.v1";
   let ataState = { owner: "", state: "unknown" };
   let feedBlocks = [];
   let feedBySig = {};
@@ -1545,7 +1547,7 @@
   const SIG_RE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
   // A block entry is only used if every field has the expected shape (the cache is local storage).
   function validFeedBlock(b) {
-    return !!b && typeof b === "object" && /^\d{1,20}$/.test(String(b.block)) && String(b.block) !== "0"
+    return !!b && typeof b === "object" && /^\d{1,20}$/.test(String(b.block))
       && typeof b.miner === "string" && B58_RE.test(b.miner)
       && /^\d{1,20}$/.test(String(b.reward))
       && typeof b.sig === "string" && SIG_RE.test(b.sig)
@@ -1554,17 +1556,36 @@
 
   function loadFeedCache() {
     try {
-      const raw = storageGet(FEED_CACHE_KEY);
+      let raw = storageGet(FEED_CACHE_KEY);
+      let migrate = false;
+      if (!raw) {
+        raw = storageGet(OLD_FEED_CACHE_KEY);
+        migrate = !!raw;
+      }
       if (!raw) return;
       const saved = JSON.parse(raw);
       if (!saved || typeof saved !== "object") return;
+      // v1 cached the post-mine count. Convert it instead of downloading those transactions again.
+      const convert = (v) => {
+        if (!migrate) return validFeedBlock(v) ? v : null;
+        if (!validFeedBlock(v) || BigInt(v.block) < 1n) return null;
+        return Object.assign({}, v, { block: (BigInt(v.block) - 1n).toString() });
+      };
       if (saved.bySig && typeof saved.bySig === "object") {
         for (const [k, v] of Object.entries(saved.bySig)) {
           if (!SIG_RE.test(k)) continue;
-          if (v === null || (validFeedBlock(v) && v.sig === k)) feedBySig[k] = v;
+          if (v === null) { feedBySig[k] = null; continue; }
+          const c = convert(v);
+          if (c && c.sig === k) feedBySig[k] = c;
         }
       }
-      if (Array.isArray(saved.blocks) && Blocks) feedBlocks = Blocks.mergeBlocks([], saved.blocks.filter(validFeedBlock));
+      if (Array.isArray(saved.blocks) && Blocks) {
+        feedBlocks = Blocks.mergeBlocks([], saved.blocks.map(convert).filter(Boolean)).slice(0, FEED_KEEP);
+      }
+      if (migrate) {
+        saveFeedCache();
+        storageRemove(OLD_FEED_CACHE_KEY);
+      }
     } catch (_) {
       feedBySig = {};
       feedBlocks = [];
@@ -1575,11 +1596,9 @@
     try {
       const keys = Object.keys(feedBySig);
       if (keys.length > 80) {
-        const keep = {};
-        for (const k of keys.slice(-80)) keep[k] = feedBySig[k];
-        feedBySig = keep;
+        for (const k of keys.slice(0, keys.length - 80)) delete feedBySig[k];
       }
-      storageSet(FEED_CACHE_KEY, JSON.stringify({ bySig: feedBySig, blocks: feedBlocks.slice(0, FEED_SIG_LIMIT) }));
+      storageSet(FEED_CACHE_KEY, JSON.stringify({ bySig: feedBySig, blocks: feedBlocks.slice(0, FEED_KEEP) }));
     } catch (_) {}
   }
 
@@ -1646,51 +1665,54 @@
     else if (!mine.length && feedLoaded) el.yourStatus.textContent = "None of this wallet's blocks are in the recent history checked.";
     else if (!feedLoaded) el.yourStatus.textContent = "Loading your blocks…";
     else el.yourStatus.textContent = "";
-    el.yourNote.textContent = "Only blocks in the latest " + FEED_SIG_LIMIT + " transactions on the $SUMO config account are checked. Older wins are not listed.";
+    el.yourNote.textContent = "Your blocks come from the recent transactions already loaded for this page (the latest " + FEED_SIG_LIMIT + " on each refresh, plus saved earlier ones). Not every older win is listed.";
   }
 
   function isRateLimited(e) {
-    return /HTTP 429|429|rate.?limit/i.test(String((e && e.message) || e || ""));
+    return Blocks ? Blocks.isRateLimited(e) : false;
   }
+
+  let feedStarted = false;
+  let feedRetryAfter = 0;
 
   async function refreshFeed() {
     if (feedBusy || !Blocks) return;
     if (document.hidden) return;
     feedBusy = true;
     try {
-      const sigs = await S.rpc(rpcUrl, "getSignaturesForAddress", [settings.config, { limit: FEED_SIG_LIMIT, commitment: "confirmed" }]);
-      if (!Array.isArray(sigs)) throw new Error("Unexpected signature list.");
-      const found = [];
-      let fetched = 0;
-      for (const s of sigs) {
-        if (!s || !s.signature) continue;
-        if (s.err) { feedBySig[s.signature] = null; continue; }
-        if (Object.prototype.hasOwnProperty.call(feedBySig, s.signature)) {
-          if (feedBySig[s.signature]) found.push(feedBySig[s.signature]);
-          continue;
-        }
-        // Gentle: fetch unknown transactions one at a time.
-        const tx = await S.rpc(rpcUrl, "getTransaction", [s.signature, { encoding: "json", commitment: "confirmed", maxSupportedTransactionVersion: 0 }]);
-        fetched++;
-        // Not available yet: don't remember it as "not a block", so the next refresh tries again.
-        if (!tx) continue;
-        const parsed = Blocks.parseMinedTransaction(tx, s.signature);
-        feedBySig[s.signature] = parsed;
-        if (parsed) found.push(parsed);
-        if (fetched >= FEED_SIG_LIMIT) break;
-      }
-      feedBlocks = Blocks.mergeBlocks(feedBlocks, found).slice(0, FEED_SIG_LIMIT);
+      const initial = !feedStarted;
+      feedStarted = true;
+      await Blocks.loadFeed({
+        rpc: (method, params) => S.rpc(rpcUrl, method, params),
+        config: settings.config,
+        cache: feedBySig,
+        initial,
+        onUpdate: (parsed, cached) => {
+          if (cached) {
+            if (parsed) feedBlocks = Blocks.mergeBlocks(feedBlocks, [parsed]).slice(0, FEED_KEEP);
+            return;
+          }
+          if (parsed) {
+            feedBlocks = Blocks.mergeBlocks(feedBlocks, [parsed]).slice(0, FEED_KEEP);
+            renderFeed();
+            renderYourBlocks();
+          }
+          saveFeedCache();
+        },
+      });
       feedLoaded = true;
       feedProblem = "";
       feedDelay = FEED_MS;
-      saveFeedCache();
+      feedRetryAfter = 0;
     } catch (e) {
       feedLoaded = true;
       feedProblem = isRateLimited(e)
         ? "Recent blocks are temporarily unavailable because devnet is rate-limiting requests. Trying again shortly."
         : "Recent blocks could not be loaded from devnet. Trying again shortly.";
       feedDelay = Math.min(feedDelay * 2, 180000);
+      feedRetryAfter = Date.now() + feedDelay;
     } finally {
+      saveFeedCache();
       feedBusy = false;
       renderFeed();
       renderYourBlocks();
@@ -1706,7 +1728,7 @@
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) refreshFeed().catch(() => {});
+    if (!document.hidden && Date.now() >= feedRetryAfter) refreshFeed().catch(() => {});
   });
 
   // ---- Settings modal & below-card drawers ----

@@ -1,5 +1,33 @@
 {
   "source": "Solana devnet config account transactions, sampled 31 Dec 2026",
+  "numbering": "Block numbers are zero-based, matching the site's Devnet block counter when the miner solved the block. The raw event stores the count after mining.",
+  "minedBlocks": [
+    {
+      "signature": "4Xn9fmp5yq8ge7LToLJHsiauotQWpUWbPJkdRncA6Txk7K5ptEG91zFAQZ6CbTHE64G41AcV7ayfc8UeYSYDH8WL",
+      "block": "80",
+      "miner": "J9mCR5YNyYzSz26fVVskRFY96URKStShrUt6c9j5CLgr"
+    },
+    {
+      "signature": "4sm3vYK9buHxaYVP8Bx7v39wBV9wL8ZBrhHZgk7r1v4294eYiNhMsZTjvMEwBDnjZ5Bu8pz1iFydh1teRgimv1jM",
+      "block": "79",
+      "miner": "A3jKQQTFMHxVTrRLa1mnC5PV1ZHJXKM3srfpiLtpuYVA"
+    },
+    {
+      "signature": "4NsYNfKVJMEUEJ7db7VW6KVYtdKoGwSieBia3QikABUEULZeuMLLFd7GssozVDzkhGf9sYTLphHcpZ6mWB7LHHV2",
+      "block": "78",
+      "miner": "Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP"
+    },
+    {
+      "signature": "52Y6tmSC9c2WguHpx1xicTAGZDxgRAn4NpZJARGs7aKxM1LrEjGNMC6irSeNNpJVRMYy1kxbCUZHUyZVMjRN3osU",
+      "block": "77",
+      "miner": "FyqyVaUTEkb9r3yWQG52Dfiq8tKBU6fj2BEHNmmzKb3J"
+    },
+    {
+      "signature": "SB3ABXY5GBz2TAqXRzB6csvzQKnGes2xHVq9oGvVAdCGsVmFkR3hEpNwMiqSUeRJfhV7nj3YSvVhV1stCavAp4f",
+      "block": "76",
+      "miner": "FyqyVaUTEkb9r3yWQG52Dfiq8tKBU6fj2BEHNmmzKb3J"
+    }
+  ],
   "transactions": [
     {
       "signature": "4Xn9fmp5yq8ge7LToLJHsiauotQWpUWbPJkdRncA6Txk7K5ptEG91zFAQZ6CbTHE64G41AcV7ayfc8UeYSYDH8WL",

@@ -18,10 +18,10 @@ const parsed = fixture.transactions.map((tx) => B.parseMinedTransaction(tx, tx.s
 const blocks = B.mergeBlocks([], parsed.filter(Boolean));
 
 ok("fixture has mined blocks and a non-mining transaction", parsed.filter(Boolean).length === 5 && parsed.some((b) => b === null));
-ok("newest devnet block in the fixture is #81", blocks[0].block === "81");
-ok("block #81 miner is the payout wallet from the event", blocks[0].miner === "J9mCR5YNyYzSz26fVVskRFY96URKStShrUt6c9j5CLgr");
+ok("newest devnet block in the fixture is #80", blocks[0].block === "80");
+ok("block #80 miner is the payout wallet from the event", blocks[0].miner === "J9mCR5YNyYzSz26fVVskRFY96URKStShrUt6c9j5CLgr");
 ok("block reward is 20 SUMO", blocks[0].reward === "20000000000" && B.formatSumo(blocks[0].reward) === "20");
-ok("blocks are ordered newest first", blocks.map((b) => b.block).join(",") === "81,80,79,78,77");
+ok("blocks are ordered newest first", blocks.map((b) => b.block).join(",") === "80,79,78,77,76");
 ok("failed transaction is ignored", B.parseMinedTransaction({ blockTime: 1, meta: { err: { InstructionError: [0, "x"] }, logMessages: fixture.transactions[0].meta.logMessages } }, "sig") === null);
 ok("transaction without logs is ignored", B.parseMinedTransaction({ meta: { err: null } }, "sig") === null);
 ok("other program data is not treated as a block", B.decodeBlockMined("QQ/sB7s/+sVQAAAAAAAAAEkWNwAAAAAAS36x5CUAAAAs+cWSlwAAAA==") === null);
@@ -57,4 +57,163 @@ ok("time ago for a recent block", B.timeAgo(1000, 1000 * 1000 + 20 * 1000) === "
 ok("time ago in minutes", B.timeAgo(1000, (1000 + 5 * 60) * 1000) === "5 min ago");
 ok("short address keeps both ends", B.shortAddress("J9mCR5YNyYzSz26fVVskRFY96URKStShrUt6c9j5CLgr") === "J9mC…CLgr");
 
-console.log("block history checks: " + passed + " passed");
+const known = [
+  ["4NsYNfKVJMEUEJ7db7VW6KVYtdKoGwSieBia3QikABUEULZeuMLLFd7GssozVDzkhGf9sYTLphHcpZ6mWB7LHHV2", "78", "Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP"],
+  ["4sm3vYK9buHxaYVP8Bx7v39wBV9wL8ZBrhHZgk7r1v4294eYiNhMsZTjvMEwBDnjZ5Bu8pz1iFydh1teRgimv1jM", "79", "A3jKQQTFMHxVTrRLa1mnC5PV1ZHJXKM3srfpiLtpuYVA"],
+  ["4Xn9fmp5yq8ge7LToLJHsiauotQWpUWbPJkdRncA6Txk7K5ptEG91zFAQZ6CbTHE64G41AcV7ayfc8UeYSYDH8WL", "80", "J9mCR5YNyYzSz26fVVskRFY96URKStShrUt6c9j5CLgr"],
+];
+for (const [sig, block, miner] of known) {
+  const tx = fixture.transactions.find((t) => t.signature === sig);
+  const got = tx && B.parseMinedTransaction(tx, sig);
+  ok("real transaction " + sig.slice(0, 8) + " is block #" + block, got && got.block === block && got.miner === miner);
+}
+ok("fixture records the corrected block numbers for every mined transaction",
+  fixture.minedBlocks.length === 5 && fixture.minedBlocks.every((m) => blocks.some((b) => b.sig === m.signature && b.block === m.block && b.miner === m.miner)));
+
+{
+  const tx = fixture.transactions[0];
+  const line = tx.meta.logMessages.find((l) => l.startsWith("Program data: ") && B.decodeBlockMined(l.slice(14)));
+  const raw = Buffer.from(line.slice(14), "base64");
+  raw.writeBigUInt64LE(1n, 8);
+  ok("the first mined block is #0", B.decodeBlockMined(raw.toString("base64")).block === "0");
+}
+
+function fakeRpc(options = {}) {
+  const txs = fixture.transactions;
+  // Repeat the six recorded transactions under extra test signatures to exceed the feed limit.
+  const all = [];
+  for (let i = 0; i < 40; i++) {
+    const t = txs[i % txs.length];
+    all.push({ signature: i < txs.length ? t.signature : "extra-" + i, tx: t });
+  }
+  const calls = [];
+  const events = [];
+  const failures = Object.assign({}, options.failures || {});
+  let active = 0;
+  let maxActive = 0;
+  async function rpc(method, params) {
+    active++;
+    maxActive = Math.max(maxActive, active);
+    const id = method === "getTransaction" ? params[0] : method;
+    calls.push({ method, params });
+    events.push(method + ":" + id);
+    try {
+      await Promise.resolve();
+      if (failures[id] > 0) {
+        failures[id]--;
+        throw new Error(options.error || method + ": HTTP 429 Too Many Requests");
+      }
+      if (method === "getSignaturesForAddress") {
+        // Return more than requested to prove the loader itself enforces the limit.
+        return (options.sigs || all.map((a) => ({ signature: a.signature, err: null, tx: a.tx })))
+          .map((a) => ({ signature: a.signature, err: a.err || null }));
+      }
+      if (method === "getTransaction") {
+        if (options.nullOnce && options.nullOnce[id]) { delete options.nullOnce[id]; return null; }
+        const a = all.find((x) => x.signature === id);
+        return a ? a.tx : null;
+      }
+      throw new Error("unexpected method " + method);
+    } finally {
+      active--;
+    }
+  }
+  const waits = [];
+  return {
+    all, calls, events, waits, failures, rpc,
+    sleep: async (ms) => { waits.push(ms); events.push("wait:" + ms); },
+    maxActive: () => maxActive,
+    txIds: () => calls.filter((c) => c.method === "getTransaction").map((c) => c.params[0]),
+  };
+}
+
+(async () => {
+  const T = B.FEED_TIMING;
+
+  {
+    const f = fakeRpc();
+    const cache = {};
+    const shown = [];
+    await B.loadFeed({ rpc: f.rpc, sleep: f.sleep, config: "config", cache, initial: true,
+      onUpdate: (b) => { if (b) f.events.push("show:" + b.sig); shown.push(b); } });
+    ok("feed asks for only the latest 10 signatures", f.calls[0].method === "getSignaturesForAddress" && f.calls[0].params[1].limit === 10);
+    ok("feed fetches at most the latest 10 transactions", f.txIds().length === 10 && f.txIds().join() === f.all.slice(0, 10).map((a) => a.signature).join());
+    ok("feed requests never overlap", f.maxActive() === 1);
+    ok("every feed request is preceded by a spacing delay on first load",
+      f.events.filter((e, i) => /^(getSignaturesForAddress|getTransaction):/.test(e) && !(i > 0 && f.events[i - 1].startsWith("wait:"))).length === 0
+      && f.waits.length === 11 && f.waits[0] === T.start && f.waits.slice(1).every((w) => w === T.spacing && w >= 500));
+    const firstShow = f.events.findIndex((e) => e.startsWith("show:"));
+    const secondTx = f.events.map((e, i) => e.startsWith("getTransaction:") ? i : -1).filter((i) => i >= 0)[1];
+    ok("the first block is shown before the next transaction is fetched", firstShow >= 0 && firstShow < secondTx);
+
+    f.calls.length = 0;
+    f.waits.length = 0;
+    await B.loadFeed({ rpc: f.rpc, sleep: f.sleep, config: "config", cache });
+    ok("a cached refresh makes only one signature-list call and no transaction calls",
+      f.calls.length === 1 && f.calls[0].method === "getSignaturesForAddress" && f.waits.length === 0);
+  }
+
+  {
+    const ids = fixture.transactions.slice(0, 3).map((t) => t.signature);
+    const f = fakeRpc({ failures: { getSignaturesForAddress: 1, [ids[1]]: 2 } });
+    f.all.length = 3;
+    const cache = {};
+    const shown = [];
+    await B.loadFeed({ rpc: f.rpc, sleep: f.sleep, config: "config", cache,
+      onUpdate: (b) => { if (b) shown.push(b.block); } });
+    ok("429 on the signature list is retried and later transactions load", shown.join() === "80,79,78");
+    ok("429 retries only the missing transaction", f.txIds().join() === [ids[0], ids[1], ids[1], ids[1], ids[2]].join());
+    const backoffs = f.waits.filter((w) => w >= T.backoff);
+    ok("429 backoff doubles on repeated failures",
+      backoffs.join() === [T.backoff, T.backoff, T.backoff * 2].join());
+  }
+
+  {
+    const ids = fixture.transactions.slice(0, 3).map((t) => t.signature);
+    const f = fakeRpc({ failures: { [ids[1]]: 100 } });
+    f.all.length = 3;
+    const cache = {};
+    const shown = [];
+    let error = null;
+    try {
+      await B.loadFeed({ rpc: f.rpc, sleep: f.sleep, config: "config", cache,
+        onUpdate: (b) => { if (b) shown.push(b.block); } });
+    } catch (e) { error = e; }
+    ok("persistent 429 stops after a bounded number of retries", B.isRateLimited(error) && f.txIds().length === 1 + 1 + T.retries);
+    ok("persistent 429 uses increasing backoff", f.waits.filter((w) => w >= T.backoff).join() === [2000, 4000, 8000].join());
+    ok("rate-limited transaction is not cached and earlier blocks remain", shown.join() === "80" && !Object.prototype.hasOwnProperty.call(cache, ids[1]));
+    f.failures[ids[1]] = 0;
+    f.calls.length = 0;
+    await B.loadFeed({ rpc: f.rpc, sleep: f.sleep, config: "config", cache });
+    ok("later refresh fetches only transactions still missing", f.txIds().join() === [ids[1], ids[2]].join());
+  }
+
+  {
+    const ids = fixture.transactions.slice(0, 3).map((t) => t.signature);
+    const f = fakeRpc({
+      sigs: [
+        { signature: ids[0], err: { InstructionError: [0, "x"] } },
+        { signature: ids[1] },
+        { signature: ids[1] },
+      ],
+      nullOnce: { [ids[1]]: true },
+    });
+    const cache = {};
+    await B.loadFeed({ rpc: f.rpc, sleep: f.sleep, config: "config", cache });
+    ok("failed transactions are skipped and duplicate signatures fetched once", f.txIds().join() === ids[1] && cache[ids[0]] === null);
+    ok("unavailable transaction is not cached", !Object.prototype.hasOwnProperty.call(cache, ids[1]));
+    await B.loadFeed({ rpc: f.rpc, sleep: f.sleep, config: "config", cache });
+    ok("unavailable transaction is fetched on the next refresh", f.txIds().length === 2 && cache[ids[1]] && cache[ids[1]].block === "79");
+  }
+
+  {
+    const id = fixture.transactions[0].signature;
+    const f = fakeRpc({ failures: { [id]: 1 }, error: "getTransaction: HTTP 500" });
+    const cache = {};
+    let error = null;
+    try { await B.loadFeed({ rpc: f.rpc, sleep: f.sleep, config: "config", cache }); } catch (e) { error = e; }
+    ok("other RPC errors are reported without rapid retries", error && /HTTP 500/.test(error.message) && f.txIds().length === 1);
+  }
+
+  console.log("block history checks: " + passed + " passed");
+})().catch((e) => { console.error(e); process.exit(1); });

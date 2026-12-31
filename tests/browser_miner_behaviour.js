@@ -141,7 +141,8 @@ function walletMockScript(wcfg) {
   return body;
 }
 
-function mockScript(cfg) { return MOCK.replace("__CFG__", () => JSON.stringify(cfg)); }
+const FEED_TEST_TIMING = "(() => {\n  const cfg = __CFG__;\n  let value;\n  Object.defineProperty(window, \"SumoBlocks\", {\n    configurable: true,\n    get() { return value; },\n    set(v) {\n      value = v;\n      if (v && v.FEED_TIMING) Object.assign(v.FEED_TIMING, { start: 0, spacing: cfg.feedSpacing || 5, backoff: 5 });\n    }\n  });\n})();";
+function mockScript(cfg) { return FEED_TEST_TIMING.replace("__CFG__", () => JSON.stringify(cfg)) + "\n" + MOCK.replace("__CFG__", () => JSON.stringify(cfg)); }
 
 async function main() {
   const chrome = findChrome();
@@ -2016,16 +2017,45 @@ async function main() {
       let p = await openPage({ feed: "fixture", feedSigs, feedTxs });
       const loaded = await waitFor(p, "document.querySelectorAll('#feed-list li').length > 0", 8000);
       let r = await rows(p, "feed-list");
+      await waitFor(p, "document.querySelectorAll('#feed-list li').length === 5", 8000);
+      r = await rows(p, "feed-list");
       ok("feed: lists recent mined blocks from the config account (" + r.length + ")", loaded && r.length === 5);
-      ok("feed: newest block first, with block number and reward", /^Block #81/.test(r[0]) && /20 SUMO/.test(r[0]) && /^Block #77/.test(r[4]));
+      ok("feed: newest block first, with block number and reward", /^Block #80/.test(r[0]) && /20 SUMO/.test(r[0]) && /^Block #76/.test(r[4]));
       ok("feed: skips transactions that are not mined blocks", !r.some((t) => /Block #undefined/.test(t)));
       ok("feed: miner links go to the devnet explorer", (await p.ev("[...document.querySelectorAll('#feed-list a')].every(a => /^https:\\/\\/explorer\\.solana\\.com\\/address\\/[1-9A-HJ-NP-Za-km-z]+\\?cluster=devnet$/.test(a.href) && a.rel === 'noopener noreferrer')")) === true);
       ok("feed: status cleared once blocks are shown", (await status(p, "feed-status")) === "");
-      ok("feed: asks only for the latest 40 config transactions", (await calls(p)).some((c) => c.method === "getSignaturesForAddress" && c.params[0] === CONFIG && c.params[1].limit === 40));
+      ok("feed: asks only for the latest 10 config transactions", (await calls(p)).some((c) => c.method === "getSignaturesForAddress" && c.params[0] === CONFIG && c.params[1].limit === 10));
       const txCalls = (await calls(p)).filter((c) => c.method === "getTransaction").length;
       ok("feed: fetches each transaction once (" + txCalls + ")", txCalls === fx.length);
-      ok("feed: saves a cache for the next visit", !!(await p.ev("localStorage.getItem('sumo.mine.blockCache.v1')")));
+      ok("feed: saves a cache for the next visit", !!(await p.ev("localStorage.getItem('sumo.mine.blockCache.v2')")));
       ok("feed: your blocks stays hidden with no wallet", (await p.ev("document.getElementById('your-blocks').hidden")) === true);
+      await p.close();
+
+      const B = require(path.join(DOCS, "mine", "blocks.js"));
+      // Progressive display and migration of the old cache
+      p = await openPage({ feed: "fixture", feedSigs, feedTxs, feedSpacing: 250 });
+      const firstRow = await waitFor(p, "document.querySelectorAll('#feed-list li').length > 0", 8000);
+      const partial = (await rows(p, "feed-list")).length;
+      ok("feed: shows the first block before the rest have loaded (" + partial + ")", firstRow && partial >= 1 && partial < 5);
+      await waitFor(p, "document.querySelectorAll('#feed-list li').length === 5", 8000);
+      ok("feed: later blocks fill in progressively", (await rows(p, "feed-list")).length === 5);
+      await p.close();
+
+      const oldCache = { bySig: {}, blocks: [] };
+      for (const x of fx) {
+        const b = B.parseMinedTransaction({ blockTime: x.blockTime, meta: x.meta }, x.signature);
+        const old = b ? Object.assign({}, b, { block: String(BigInt(b.block) + 1n) }) : null;
+        oldCache.bySig[x.signature] = old;
+        if (old) oldCache.blocks.push(old);
+      }
+      p = await openPage({ feed: "fixture", feedSigs, feedTxs,
+        storage: { "sumo.mine.blockCache.v1": JSON.stringify(oldCache) } });
+      await waitFor(p, "localStorage.getItem('sumo.mine.blockCache.v2') !== null && document.querySelectorAll('#feed-list li').length === 5", 8000);
+      r = await rows(p, "feed-list");
+      ok("feed: old cached block numbers are corrected", r.length === 5 && /^Block #80/.test(r[0]) && /^Block #76/.test(r[4]));
+      ok("feed: old cache is reused without downloading transactions again",
+        (await calls(p)).filter((c) => c.method === "getTransaction").length === 0
+        && (await p.ev("localStorage.getItem('sumo.mine.blockCache.v1')")) === null);
       await p.close();
 
       // Empty
@@ -2041,36 +2071,37 @@ async function main() {
       await p.close();
 
       // Broken cache must not break the page
-      p = await openPage({ configB64: configB64(78), feed: "empty", storage: { "sumo.mine.blockCache.v1": "{\"blocks\":[{\"block\":\"abc\",\"miner\":\"x\"}],\"bySig\":{}}" } });
+      p = await openPage({ configB64: configB64(78), feed: "empty", storage: { "sumo.mine.blockCache.v2": "{\"blocks\":[{\"block\":\"abc\",\"miner\":\"x\"}],\"bySig\":{}}" } });
       await sleep(1500);
       const bootLog = await logs(p);
       ok("feed: a damaged cache is ignored and the chain still loads", /Loaded block #/.test(bootLog) && !/ERROR/.test(bootLog)
         && (await p.ev("document.getElementById('feed-status').textContent")) === "No mined blocks found in the latest devnet transactions.");
       await p.close();
 
-      // Your blocks: wallet that mined blocks 77 and 78 in the fixture
+      // Your blocks: wallet that mined blocks 76 and 77 in the fixture
       const miner = "FyqyVaUTEkb9r3yWQG52Dfiq8tKBU6fj2BEHNmmzKb3J";
       const cache = { bySig: {}, blocks: [] };
-      const B = require(path.join(DOCS, "mine", "blocks.js"));
       for (const x of fx) { const b = B.parseMinedTransaction({ blockTime: x.blockTime, meta: x.meta }, x.signature); cache.bySig[x.signature] = b; if (b) cache.blocks.push(b); }
       p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { feed: "fixture", feedSigs, feedTxs,
-        storage: { "sumo.mine.blockCache.v1": JSON.stringify(cache) } }));
+        storage: { "sumo.mine.blockCache.v2": JSON.stringify(cache) } }));
       await clickConnect(p, "Mock Phantom");
       await waitFor(p, "!document.getElementById('your-blocks').hidden", 5000);
       ok("your blocks: shown once a wallet is connected", (await p.ev("document.getElementById('your-blocks').hidden")) === false);
       await waitFor(p, "document.getElementById('your-blocks-status').textContent !== '' && !/Loading/.test(document.getElementById('your-blocks-status').textContent)", 8000);
       ok("your blocks: empty state for a wallet with no recent wins", /None of this wallet's blocks are in the recent history checked/.test(await status(p, "your-blocks-status")));
-      ok("your blocks: explains the history limit", /latest 40 transactions/.test(await status(p, "your-blocks-note")));
+      ok("your blocks: uses already loaded data without extra transaction requests",
+        (await calls(p)).filter((c) => c.method === "getTransaction" || c.method === "getSignaturesForAddress").length === 1);
+      ok("your blocks: explains the history limit", /latest 10/.test(await status(p, "your-blocks-note")));
       await p.close();
 
       // Your blocks with wins: cache entries credited to the mock wallet's address
       for (const b of cache.blocks) if (b.miner === miner) b.miner = ADDR1;
       p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { feed: "fixture", feedSigs: [], feedTxs: {},
-        storage: { "sumo.mine.blockCache.v1": JSON.stringify(cache) } }));
+        storage: { "sumo.mine.blockCache.v2": JSON.stringify(cache) } }));
       await clickConnect(p, "Mock Phantom");
       await waitFor(p, "document.querySelectorAll('#your-blocks-list li').length > 0", 8000);
       r = await rows(p, "your-blocks-list");
-      ok("your blocks: lists this wallet's blocks (" + r.join(" | ") + ")", r.length === 2 && /^Block #78/.test(r[0]) && /^Block #77/.test(r[1]));
+      ok("your blocks: lists this wallet's blocks (" + r.join(" | ") + ")", r.length === 2 && /^Block #77/.test(r[0]) && /^Block #76/.test(r[1]));
       ok("your blocks: summary counts blocks and SUMO", (await status(p, "your-blocks-summary")) === "2 blocks, 40 SUMO");
       ok("your blocks: rows link to the transaction on devnet", (await p.ev("[...document.querySelectorAll('#your-blocks-list a')].every(a => a.href.startsWith('https://explorer.solana.com/tx/') && a.href.endsWith('?cluster=devnet'))")) === true);
       await p.close();
