@@ -4,6 +4,7 @@ No network. Run: python3 tests/site_publish_checks.py
 """
 import ast
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -584,6 +585,36 @@ def main():
        os.path.isfile(os.path.join(b.ROOT, "docs", "sumo_logo.png")))
     ok("docs/sumo_frog.png is still present for Pages",
        os.path.isfile(os.path.join(b.ROOT, "docs", "sumo_frog.png")))
+
+    # Roadmap page and navigation (31 Dec)
+    road_path = os.path.join(b.ROOT, "docs", "roadmap.html")
+    ok("docs/roadmap.html exists", os.path.isfile(road_path))
+    road = open(road_path, encoding="utf-8").read()
+    ok("roadmap page has Done and Planned lists",
+       "<h1>Roadmap</h1>" in road and '<h2 class="road-h">Done</h2>' in road and '<h2 class="road-h">Planned</h2>' in road)
+    ok("roadmap page marks the current page in the sidebar and mobile nav",
+       road.count('href="roadmap.html" aria-current="page"') == 2)
+    ok("roadmap page uses the shared shell, stylesheet and devnet notice",
+       'href="app.css"' in road and 'class="app"' in road and "Test $SUMO has no monetary value." in road)
+    ok("roadmap page links both author credits to X",
+       len(re.findall(r'<a href="https://x\.com/lebongo420" target="_blank" rel="noopener noreferrer">lebongo420</a>', road)) == 2)
+    ok("roadmap page makes no price, sale or listing promise",
+       "does not promise a sale or a listing" in road and not re.search(r"nonc", road, re.I))
+    ok("roadmap page is in the publish list", "roadmap.html" in b.DOCS_PUBLISH)
+    ok("docs/mine/blocks.js is in the publish list", "blocks.js" in b.MINE_PUBLISH)
+    for rel, prefix in (("docs/index.html", ""), ("docs/mining-guide.html", ""), ("docs/whitepaper.html", ""),
+                        ("docs/stats/index.html", "../"), ("stats/index.html", "../docs/")):
+        phtml = open(os.path.join(b.ROOT, rel), encoding="utf-8").read()
+        ok(f"{rel}: sidebar and mobile nav link to the Roadmap",
+           phtml.count(f'href="{prefix}roadmap.html"') == 2 and phtml.count("<span>Roadmap</span>") == 2)
+    front = open(os.path.join(b.ROOT, "docs", "index.html"), encoding="utf-8").read()
+    ok("front page loads mine/blocks.js before mine.js",
+       'src="mine/blocks.js"' in front and front.index('src="mine/blocks.js"') < front.index('src="mine/mine.js"'))
+    ok("front page has the recent blocks and your blocks sections",
+       'id="recent-blocks"' in front and 'id="feed-list"' in front and 'id="your-blocks"' in front and 'id="your-blocks-list"' in front)
+    ok("front page has the first-win note and approval result, hidden at first",
+       '<p class="card-note first-win" id="first-win-note" role="note" hidden>' in front
+       and 'id="approval-result" role="status" aria-live="polite" hidden' in front)
 
     print(f"site publish checks: {passed} passed")
 

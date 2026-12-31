@@ -65,7 +65,7 @@ class CDP {
 }
 
 // Installed before any page script. Mocks fetch for RPC calls and records dialogs.
-const MOCK = "(async () => {})();\n(() => {\n    const cfg = __CFG__;\n    window.__rpcCalls = [];\n    window.__logHistory = [];\n    new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) { if (n.nodeType === 1 && n.tagName === 'LI' && n.parentNode && n.parentNode.id === 'activity') window.__logHistory.push(n.textContent); } }).observe(document, { childList: true, subtree: true });\n    window.__dialogs = [];\n    if (cfg.userAgent) Object.defineProperty(navigator, \"userAgent\", { get() { return cfg.userAgent; } });\n    if (cfg.maxTouchPoints !== undefined) Object.defineProperty(navigator, \"maxTouchPoints\", { get() { return cfg.maxTouchPoints; } });\n\n    if (cfg.noLocks) Object.defineProperty(navigator, \"locks\", { value: undefined, configurable: true }); else { const L = navigator.locks; if (L) { const req = L.request.bind(L); window.__lockNames = []; L.request = (name, ...rest) => { window.__lockNames.push(name); return req(name, ...rest); }; } } window.__opened = [];\n    if (cfg.breakStorage) {\n      Object.defineProperty(window, \"localStorage\", { get() { throw new DOMException(\"blocked\", \"SecurityError\"); } });\n    } else if (!sessionStorage.getItem(\"__seeded\")) {\n      if (!cfg.keepStorage) localStorage.clear();\n      for (const [k, v] of Object.entries(cfg.storage || {})) localStorage.setItem(k, v);\n      sessionStorage.setItem(\"__seeded\", \"1\");\n    }\n    window.confirm = (msg) => { window.__dialogs.push({ type: \"confirm\", msg: String(msg) }); return cfg.confirmAnswer !== false; };\n    window.alert = (msg) => { window.__dialogs.push({ type: \"alert\", msg: String(msg) }); };\n    window.open = (url, target, features) => { window.__opened.push({ url, target, features }); return null; };\n    const reply = (result) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: \"2.0\", id: 1, result }), { status: 200, headers: { \"Content-Type\": \"application/json\" } }));\n    window.fetch = (url, opts) => {\n      if (!opts || !opts.body) return Promise.reject(new Error(\"unexpected fetch \" + url));\n      const body = JSON.parse(opts.body);\n      window.__rpcCalls.push({ url: String(url), method: body.method, params: body.params });\n      if (body.method === \"simulateTransaction\" && cfg.simErr) return reply({ value: { err: cfg.simErr, logs: [] } });\n      switch (body.method) {\n        case \"getGenesisHash\": return reply(String(url).includes(\"mainnet\") ? cfg.mainnetHash : cfg.devnetHash);\n        case \"getBalance\": return cfg.balanceFails ? Promise.reject(new Error(\"offline\")) : reply({ value: cfg.feeLamports });\n        case \"getAccountInfo\": return reply({ value: cfg.configB64 ? { data: [cfg.configB64, \"base64\"], owner: \"x\", lamports: 1, executable: false } : null });\n        case \"getTokenAccountBalance\": return Promise.reject(new Error(\"no token account\"));\n        case \"getLatestBlockhash\": return reply({ value: { blockhash: \"11111111111111111111111111111111\", lastValidBlockHeight: 1 } });\n        case \"getBlockHeight\": return reply(1);\n        case \"isBlockhashValid\": return reply({ context: { slot: 1 }, value: true });\n        case \"sendTransaction\": return reply(\"5\".repeat(64));\n        case \"getSignatureStatuses\": return reply({ value: [cfg.sweepStatus || null] });\n        default: return reply(null);\n      }\n    };\n})();\n";
+const MOCK = "(async () => {})();\n(() => {\n    const cfg = __CFG__;\n    window.__rpcCalls = [];\n    window.__logHistory = [];\n    new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) { if (n.nodeType === 1 && n.tagName === 'LI' && n.parentNode && n.parentNode.id === 'activity') window.__logHistory.push(n.textContent); } }).observe(document, { childList: true, subtree: true });\n    window.__dialogs = [];\nwindow.__approvalSeen = [];\n    (() => { const start = () => { const ar = document.getElementById('approval-result'); if (!ar) return; new MutationObserver(() => { if (!ar.hidden && ar.textContent) window.__approvalSeen.push(ar.textContent); }).observe(ar, { attributes: true, childList: true, subtree: true, characterData: true }); }; if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start(); })();\n        if (cfg.userAgent) Object.defineProperty(navigator, \"userAgent\", { get() { return cfg.userAgent; } });\n    if (cfg.maxTouchPoints !== undefined) Object.defineProperty(navigator, \"maxTouchPoints\", { get() { return cfg.maxTouchPoints; } });\n\n    if (cfg.noLocks) Object.defineProperty(navigator, \"locks\", { value: undefined, configurable: true }); else { const L = navigator.locks; if (L) { const req = L.request.bind(L); window.__lockNames = []; L.request = (name, ...rest) => { window.__lockNames.push(name); return req(name, ...rest); }; } } window.__opened = [];\n    if (cfg.breakStorage) {\n      Object.defineProperty(window, \"localStorage\", { get() { throw new DOMException(\"blocked\", \"SecurityError\"); } });\n    } else if (!sessionStorage.getItem(\"__seeded\")) {\n      if (!cfg.keepStorage) localStorage.clear();\n      for (const [k, v] of Object.entries(cfg.storage || {})) localStorage.setItem(k, v);\n      sessionStorage.setItem(\"__seeded\", \"1\");\n    }\n    window.confirm = (msg) => { window.__dialogs.push({ type: \"confirm\", msg: String(msg) }); return cfg.confirmAnswer !== false; };\n    window.alert = (msg) => { window.__dialogs.push({ type: \"alert\", msg: String(msg) }); };\n    window.open = (url, target, features) => { window.__opened.push({ url, target, features }); return null; };\n    const reply = (result) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: \"2.0\", id: 1, result }), { status: 200, headers: { \"Content-Type\": \"application/json\" } }));\n    window.fetch = (url, opts) => {\n      if (!opts || !opts.body) return Promise.reject(new Error(\"unexpected fetch \" + url));\n      const body = JSON.parse(opts.body);\n      window.__rpcCalls.push({ url: String(url), method: body.method, params: body.params });\n      if (body.method === \"simulateTransaction\" && cfg.simErr) return reply({ value: { err: cfg.simErr, logs: [] } });\n      switch (body.method) {\n        case \"getGenesisHash\": return reply(String(url).includes(\"mainnet\") ? cfg.mainnetHash : cfg.devnetHash);\n        case \"getBalance\": return cfg.balanceFails ? Promise.reject(new Error(\"offline\")) : reply({ value: cfg.feeLamports });\n        case \"getAccountInfo\": if (cfg.ataMissingFor && body.params[0] === cfg.ataMissingFor) return reply({ value: null }); if (cfg.ataMissingFor && body.params[0] !== cfg.configAddr) return reply({ value: { data: [\"\", \"base64\"], owner: \"x\", lamports: 1, executable: false } }); return reply({ value: cfg.configB64 ? { data: [cfg.configB64, \"base64\"], owner: \"x\", lamports: 1, executable: false } : null });\n        case \"getSignaturesForAddress\": if (cfg.feed === \"error\") return Promise.resolve(new Response(\"rate limited\", { status: 429 })); if (cfg.feed === \"empty\") return reply([]); if (cfg.feedSigs) return reply(cfg.feedSigs); return reply(null);\n        case \"getTransaction\": if (cfg.feedTxs && Object.prototype.hasOwnProperty.call(cfg.feedTxs, body.params[0])) return reply(cfg.feedTxs[body.params[0]]); return reply(null);\n        case \"getTokenAccountBalance\": return Promise.reject(new Error(\"no token account\"));\n        case \"getLatestBlockhash\": return reply({ value: { blockhash: \"11111111111111111111111111111111\", lastValidBlockHeight: 1 } });\n        case \"getBlockHeight\": return reply(1);\n        case \"isBlockhashValid\": return reply({ context: { slot: 1 }, value: true });\n        case \"sendTransaction\": return reply(\"5\".repeat(64));\n        case \"getSignatureStatuses\": return reply({ value: [cfg.sweepStatus || null] });\n        default: return reply(null);\n      }\n    };\n})();\n";
 // Mock Wallet Standard wallets, registered before any page script runs.
 // mode: "late" registers by dispatching wallet-standard:register-wallet after load (wallet loads after the app);
 //       otherwise the wallet listens for wallet-standard:app-ready (wallet loaded first).
@@ -103,7 +103,7 @@ function walletMockScript(wcfg) {
     "          for (const inp of inputs) {",
     "            const tx = new Uint8Array(inp.transaction);",
     "            window.__wallet.signRequests.push({ chain: inp.chain, address: inp.account && inp.account.address, tx: Array.from(tx), keys: Object.keys(inp) });",
-    "            if (wc.sign === 'hold') { window.__wallet.holding = (window.__wallet.holding || 0) + 1; await new Promise((r) => { (window.__wallet.held = window.__wallet.held || []).push(r); }); }\n            if (wc.sign === 'reject') { const e = new Error('User rejected the request.'); e.code = 4001; throw e; }",
+    "            if (wc.sign === 'hold') { window.__wallet.holding = (window.__wallet.holding || 0) + 1; await new Promise((r) => { (window.__wallet.held = window.__wallet.held || []).push(r); }); }\n            if (wc.sign === 'reject') { const e = new Error('User rejected the request.'); e.code = 4001; throw e; }\n            if (wc.sign === 'closed') { throw new Error('User closed the modal'); }\n            if (wc.sign === 'timeout') { const e = new Error('The operation timed out'); e.name = 'TimeoutError'; throw e; }",
     "            if (wc.sign === 'unsigned') { out.push({ signedTransaction: tx }); continue; }",
     "            const n = tx[0];",
     "            const msgStart = 1 + 64 * n;",
@@ -555,8 +555,9 @@ async function main() {
       const p = await openPage(miningCfg({ pubkeys: PUBKEYS, sign: "reject", wallets: [phantom()] }));
       await clickConnect(p, "Mock Phantom");
       await p.ev("document.getElementById('btn-start').click()");
-      const rejected = await waitFor(p, "(window.__logHistory || []).some(t => /rejected the approval/.test(t))");
-      ok("rejected approval is logged plainly", rejected && /Carrying on mining/.test(await logs(p)));
+      const rejected = await waitFor(p, "(window.__logHistory || []).some(t => /rejected the wallet approval/.test(t))");
+      ok("rejected approval is logged plainly", rejected && /You rejected the wallet approval, so this block wasn't claimed\. Nothing was sent\. Still mining/.test(await logs(p)));
+      ok("rejected approval is shown on the page", (await p.ev("window.__approvalSeen || []")).includes("You rejected the wallet approval, so this block wasn't claimed. Nothing was sent. Still mining…"));
       ok("nothing sent after a rejection", !(await calls(p)).some((c) => c.method === "sendTransaction"));
       const again = await waitFor(p, "window.__wallet.signRequests.length >= 2", 10000);
       ok("mining carries on after a rejection (next win asks again)", again);
@@ -1944,6 +1945,142 @@ async function main() {
           await p.ev("document.getElementById('settings-backdrop').hidden && document.activeElement.id === 'btn-settings'"));
         await p.close();
       }
+    }
+
+
+    // ---------------- first-win note, approval outcomes, recent blocks, your blocks ----------------
+    {
+      const ATA1 = S.associatedTokenAddress(ADDR1, MINT).addressStr;
+      const noteText = (p) => p.ev("(() => { const n = document.getElementById('first-win-note'); return n.hidden ? null : n.textContent; })()");
+      // No wallet and no payout: no note
+      let p = await openPage({});
+      ok("first-win note: hidden when no wallet is connected", (await noteText(p)) === null);
+      ok("your blocks: hidden when no wallet is connected", (await p.ev("document.getElementById('your-blocks').hidden")) === true);
+      await p.close();
+
+      // Connected wallet with no $SUMO token account: note shown
+      p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { ataMissingFor: ATA1, configAddr: CONFIG }));
+      await clickConnect(p, "Mock Phantom");
+      await waitFor(p, "!document.getElementById('first-win-note').hidden", 5000);
+      const note = await noteText(p);
+      ok("first-win note: shown when the connected wallet has no $SUMO account (" + note + ")",
+        !!note && /one-time deposit of about 0\.00075 SOL/.test(note) && /stays in your own account/.test(note) && /Later wins only pay the tiny network fee/.test(note));
+      ok("first-win note: plain text, no banned word", !!note && !/nonc/i.test(note));
+      await p.ev("document.getElementById('btn-wallet-disconnect').click()");
+      await sleep(500);
+      ok("first-win note: hidden again after disconnect", (await noteText(p)) === null);
+      await p.close();
+
+      // Connected wallet that already has a $SUMO account: note hidden
+      p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { ataMissingFor: "none", configAddr: CONFIG }));
+      await clickConnect(p, "Mock Phantom");
+      await sleep(800);
+      ok("first-win note: hidden when the wallet already has a $SUMO account", (await noteText(p)) === null);
+      await p.close();
+
+      // Win path: the note is logged before the wallet is asked to approve
+      p = await openPage(miningCfg({ pubkeys: PUBKEYS, sign: "reject", wallets: [phantom()] }, { ataMissingFor: ATA1, configAddr: CONFIG }));
+      await clickConnect(p, "Mock Phantom");
+      await p.ev("document.getElementById('btn-start').click()");
+      const asked = await waitFor(p, "window.__wallet.signRequests.length >= 1");
+      ok("first-win note: logged before the approval request on a first win", asked && /one-time deposit of about 0\.00075 SOL/.test(await logs(p)));
+      await p.ev("document.getElementById('btn-stop').click()");
+      await p.close();
+    }
+    for (const [mode, re, want] of [
+      ["closed", /approval was closed/, "The wallet approval was closed, so this block wasn't claimed. Nothing was sent. Still mining…"],
+      ["timeout", /approval timed out/, "The wallet approval timed out, so this block wasn't claimed. Nothing was sent. Still mining…"],
+    ]) {
+      const p = await openPage(miningCfg({ pubkeys: PUBKEYS, sign: mode, wallets: [phantom()] }));
+      await clickConnect(p, "Mock Phantom");
+      await p.ev("document.getElementById('btn-start').click()");
+      const seen = await waitFor(p, "(window.__logHistory || []).some(t => " + re + ".test(t))");
+      ok(mode + " approval is logged plainly", seen);
+      ok(mode + " approval message is shown on the page",
+        (await p.ev("window.__approvalSeen || []")).includes(want));
+      ok(mode + " approval sends nothing", !(await calls(p)).some((c) => c.method === "sendTransaction"));
+      const again = await waitFor(p, "window.__wallet.signRequests.length >= 2", 10000);
+      ok("mining carries on after a " + mode + " approval (next win asks again)", again);
+      await p.ev("document.getElementById('btn-stop').click()");
+      await p.close();
+    }
+    {
+      const fx = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "devnet_block_history.json"), "utf8")).transactions;
+      const feedSigs = fx.map((x) => ({ signature: x.signature, err: x.meta.err, blockTime: x.blockTime, slot: x.slot }));
+      const feedTxs = {};
+      for (const x of fx) feedTxs[x.signature] = { blockTime: x.blockTime, slot: x.slot, meta: x.meta };
+      const rows = (p, id) => p.ev("[...document.querySelectorAll('#" + id + " li')].map(li => li.textContent.replace(/\\s+/g, ' ').trim())");
+      const status = (p, id) => p.ev("document.getElementById('" + id + "').textContent");
+
+      // Feed with real devnet fixtures
+      let p = await openPage({ feed: "fixture", feedSigs, feedTxs });
+      const loaded = await waitFor(p, "document.querySelectorAll('#feed-list li').length > 0", 8000);
+      let r = await rows(p, "feed-list");
+      ok("feed: lists recent mined blocks from the config account (" + r.length + ")", loaded && r.length === 5);
+      ok("feed: newest block first, with block number and reward", /^Block #81/.test(r[0]) && /20 SUMO/.test(r[0]) && /^Block #77/.test(r[4]));
+      ok("feed: skips transactions that are not mined blocks", !r.some((t) => /Block #undefined/.test(t)));
+      ok("feed: miner links go to the devnet explorer", (await p.ev("[...document.querySelectorAll('#feed-list a')].every(a => /^https:\\/\\/explorer\\.solana\\.com\\/address\\/[1-9A-HJ-NP-Za-km-z]+\\?cluster=devnet$/.test(a.href) && a.rel === 'noopener noreferrer')")) === true);
+      ok("feed: status cleared once blocks are shown", (await status(p, "feed-status")) === "");
+      ok("feed: asks only for the latest 40 config transactions", (await calls(p)).some((c) => c.method === "getSignaturesForAddress" && c.params[0] === CONFIG && c.params[1].limit === 40));
+      const txCalls = (await calls(p)).filter((c) => c.method === "getTransaction").length;
+      ok("feed: fetches each transaction once (" + txCalls + ")", txCalls === fx.length);
+      ok("feed: saves a cache for the next visit", !!(await p.ev("localStorage.getItem('sumo.mine.blockCache.v1')")));
+      ok("feed: your blocks stays hidden with no wallet", (await p.ev("document.getElementById('your-blocks').hidden")) === true);
+      await p.close();
+
+      // Empty
+      p = await openPage({ feed: "empty" });
+      await waitFor(p, "/No mined blocks/.test(document.getElementById('feed-status').textContent)", 8000);
+      ok("feed: empty state says no mined blocks were found", (await status(p, "feed-status")) === "No mined blocks found in the latest devnet transactions.");
+      await p.close();
+
+      // Error (rate limited)
+      p = await openPage({ feed: "error" });
+      await waitFor(p, "/could not|rate-limiting/.test(document.getElementById('feed-status').textContent)", 8000);
+      ok("feed: error state explains devnet rate limiting", /rate-limiting/.test(await status(p, "feed-status")));
+      await p.close();
+
+      // Broken cache must not break the page
+      p = await openPage({ configB64: configB64(78), feed: "empty", storage: { "sumo.mine.blockCache.v1": "{\"blocks\":[{\"block\":\"abc\",\"miner\":\"x\"}],\"bySig\":{}}" } });
+      await sleep(1500);
+      const bootLog = await logs(p);
+      ok("feed: a damaged cache is ignored and the chain still loads", /Loaded block #/.test(bootLog) && !/ERROR/.test(bootLog)
+        && (await p.ev("document.getElementById('feed-status').textContent")) === "No mined blocks found in the latest devnet transactions.");
+      await p.close();
+
+      // Your blocks: wallet that mined blocks 77 and 78 in the fixture
+      const miner = "FyqyVaUTEkb9r3yWQG52Dfiq8tKBU6fj2BEHNmmzKb3J";
+      const cache = { bySig: {}, blocks: [] };
+      const B = require(path.join(DOCS, "mine", "blocks.js"));
+      for (const x of fx) { const b = B.parseMinedTransaction({ blockTime: x.blockTime, meta: x.meta }, x.signature); cache.bySig[x.signature] = b; if (b) cache.blocks.push(b); }
+      p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { feed: "fixture", feedSigs, feedTxs,
+        storage: { "sumo.mine.blockCache.v1": JSON.stringify(cache) } }));
+      await clickConnect(p, "Mock Phantom");
+      await waitFor(p, "!document.getElementById('your-blocks').hidden", 5000);
+      ok("your blocks: shown once a wallet is connected", (await p.ev("document.getElementById('your-blocks').hidden")) === false);
+      await waitFor(p, "document.getElementById('your-blocks-status').textContent !== '' && !/Loading/.test(document.getElementById('your-blocks-status').textContent)", 8000);
+      ok("your blocks: empty state for a wallet with no recent wins", /None of this wallet's blocks are in the recent history checked/.test(await status(p, "your-blocks-status")));
+      ok("your blocks: explains the history limit", /latest 40 transactions/.test(await status(p, "your-blocks-note")));
+      await p.close();
+
+      // Your blocks with wins: cache entries credited to the mock wallet's address
+      for (const b of cache.blocks) if (b.miner === miner) b.miner = ADDR1;
+      p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { feed: "fixture", feedSigs: [], feedTxs: {},
+        storage: { "sumo.mine.blockCache.v1": JSON.stringify(cache) } }));
+      await clickConnect(p, "Mock Phantom");
+      await waitFor(p, "document.querySelectorAll('#your-blocks-list li').length > 0", 8000);
+      r = await rows(p, "your-blocks-list");
+      ok("your blocks: lists this wallet's blocks (" + r.join(" | ") + ")", r.length === 2 && /^Block #78/.test(r[0]) && /^Block #77/.test(r[1]));
+      ok("your blocks: summary counts blocks and SUMO", (await status(p, "your-blocks-summary")) === "2 blocks, 40 SUMO");
+      ok("your blocks: rows link to the transaction on devnet", (await p.ev("[...document.querySelectorAll('#your-blocks-list a')].every(a => a.href.startsWith('https://explorer.solana.com/tx/') && a.href.endsWith('?cluster=devnet'))")) === true);
+      await p.close();
+
+      // Your blocks error state
+      p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { feed: "error" }));
+      await clickConnect(p, "Mock Phantom");
+      await waitFor(p, "/rate-limiting/.test(document.getElementById('your-blocks-status').textContent)", 8000);
+      ok("your blocks: error state explains devnet rate limiting", /rate-limiting/.test(await status(p, "your-blocks-status")));
+      await p.close();
     }
 
   } finally {

@@ -88,6 +88,15 @@
     btnWalletRefresh: $("btn-wallet-refresh"),
     btnWalletDisconnect: $("btn-wallet-disconnect"),
     modeNote: $("mode-note"),
+    firstWinNote: $("first-win-note"),
+    approvalResult: $("approval-result"),
+    feedStatus: $("feed-status"),
+    feedList: $("feed-list"),
+    yourBlocks: $("your-blocks"),
+    yourSummary: $("your-blocks-summary"),
+    yourStatus: $("your-blocks-status"),
+    yourList: $("your-blocks-list"),
+    yourNote: $("your-blocks-note"),
   };
 
   let settings = {
@@ -678,6 +687,8 @@
       if (api.workValue(digest) > chain.target) throw new Error("Guess no longer valid (stale challenge or target).");
 
       const ata = S.associatedTokenAddress(payoutAddr, settings.mint);
+      await noteFirstWinIfNeeded(payoutAddr, lock);
+      exitIfAbandoned(lock);
       const bh = await winRpc(lock, lock.rpc, "getLatestBlockhash", [{ commitment: "confirmed" }]);
       exitIfAbandoned(lock);
       const built = await S.buildMineToTx({
@@ -1039,6 +1050,8 @@
     if (WUI) WUI.rememberConnected(w, { silent: !!silent });
     log("WALLET", "Connected " + String(w.name || "wallet") + " (" + shortAddr(conn.address) + "). Rewards go to this address.");
     showWalletUI();
+    refreshFirstWinNote().catch(() => {});
+    renderYourBlocks();
     await refreshConnectedBalances();
     updateStartEnabled();
     return true;
@@ -1093,6 +1106,8 @@
     else if (winLock && winLock.mode === "wallet") abandonUnsentWin();
     if (reason) log("WALLET", reason);
     showWalletUI();
+    refreshFirstWinNote().catch(() => {});
+    renderYourBlocks();
     updateStartEnabled();
   }
 
@@ -1197,6 +1212,18 @@
     return code === 4001 || /reject|denied|declin|cancel/i.test(m);
   }
 
+  const Blocks = (typeof SumoBlocks !== "undefined") ? SumoBlocks : null;
+
+  function showApprovalResult(text) {
+    if (!el.approvalResult) return;
+    el.approvalResult.hidden = !text;
+    el.approvalResult.textContent = text || "";
+  }
+
+  function clearApprovalResult() {
+    showApprovalResult("");
+  }
+
   function looksStale(text) {
     return /stale|already been|already solved|BlockhashNotFound|blockhash not found|InvalidChallenge|challenge|BadSolution|invalid solution/i.test(String(text || ""));
   }
@@ -1278,6 +1305,9 @@
         log("WARN", "simulate: " + e.message);
       }
       if (!winStillCurrent(lock)) { abortWin(lock); return; }
+      clearApprovalResult();
+      await noteFirstWinIfNeeded(c.address, lock);
+      if (!winStillCurrent(lock)) { abortWin(lock); return; }
       log("WIN", "Approve guess #" + guess.toString() + " in " + String(c.wallet.name || "your wallet") + " to claim this block. Press Stop Mining to cancel.");
       let signed;
       lock.awaitingApproval = true;
@@ -1304,7 +1334,19 @@
         signed = first && first.signedTransaction;
       } catch (e) {
         if (lock.abandoned) return;
-        if (isUserRejection(e)) { carryOnFresh("You rejected the approval for guess #" + guess.toString() + " in the wallet, so this block was not claimed."); return; }
+        const kind = Blocks ? Blocks.classifyWalletApprovalError(e) : (isUserRejection(e) ? "rejected" : null);
+        if (kind || isUserRejection(e)) {
+          const msg = Blocks ? Blocks.approvalMessage(kind || "rejected")
+            : "The wallet approval timed out (or was cancelled), so this block wasn't claimed. Nothing was sent. Still mining…";
+          log("WALLET", msg);
+          showApprovalResult(msg);
+          if (!lock.abandoned && seq === runSeq && sessionActive) {
+            if (challengeChanged()) startWorkers(lock);
+            else resumeWorkers();
+            setStatus("mining", msg);
+          }
+          return;
+        }
         throw e;
       } finally {
         lock.controller.signal.removeEventListener("abort", cancelledApproval);
@@ -1380,8 +1422,11 @@
       if (outcome !== "confirmed") throw new Error("Not confirmed in 60s: " + sig);
       lock.confirmed = true;
       log("OK", "Block confirmed! Rewards go to your connected wallet.");
+      clearApprovalResult();
       await loadChain(lock);
       await refreshConnectedBalances();
+      refreshFirstWinNote().catch(() => {});
+      refreshFeed().catch(() => {});
       if (seq === runSeq && sessionActive) startWorkers(lock);
     } catch (e) {
       if (lock.abandoned) return;
@@ -1416,6 +1461,253 @@
       }
     }
   }
+
+
+  // ---- First-win token account note, recent blocks, your blocks ----
+  const FIRST_WIN_NOTE = Blocks ? Blocks.FIRST_WIN_NOTE
+    : "Your first win includes a one-time deposit of about 0.00075 SOL to open your $SUMO account. It stays in your own account. Later wins only pay the tiny network fee.";
+  const FEED_SIG_LIMIT = 40;
+  const FEED_SHOW = 8;
+  const FEED_MS = 45000;
+  const FEED_CACHE_KEY = "sumo.mine.blockCache.v1";
+  let ataState = { owner: "", state: "unknown" };
+  let feedBlocks = [];
+  let feedBySig = {};
+  let feedBusy = false;
+  let feedDelay = FEED_MS;
+  let feedTimer = null;
+  let feedLoaded = false;
+  let feedProblem = "";
+
+  function rewardOwner() {
+    if (conn) return conn.address;
+    if (payout) return payout;
+    return "";
+  }
+
+  async function readTokenAccountState(owner, lock) {
+    const ata = S.associatedTokenAddress(owner, settings.mint);
+    // Inside a win, use the win's own request so Stop cancels this check too.
+    const info = lock
+      ? await winRpc(lock, lock.rpc, "getAccountInfo", [ata.addressStr, { encoding: "base64", commitment: "confirmed" }])
+      : await S.rpc(rpcUrl, "getAccountInfo", [ata.addressStr, { encoding: "base64", commitment: "confirmed" }]);
+    return Blocks ? Blocks.tokenAccountState(info) : (!info || !("value" in info) ? "unknown" : (info.value ? "exists" : "missing"));
+  }
+
+  function renderFirstWinNote() {
+    if (!el.firstWinNote) return;
+    const owner = rewardOwner();
+    const show = !!owner && ataState.owner === owner && ataState.state === "missing";
+    el.firstWinNote.hidden = !show;
+    el.firstWinNote.textContent = show ? FIRST_WIN_NOTE : "";
+  }
+
+  async function refreshFirstWinNote() {
+    const owner = rewardOwner();
+    if (!owner) {
+      ataState = { owner: "", state: "unknown" };
+      renderFirstWinNote();
+      return;
+    }
+    try {
+      const state = await readTokenAccountState(owner);
+      if (rewardOwner() !== owner) return;
+      ataState = { owner, state };
+    } catch (_) {
+      if (rewardOwner() !== owner) return;
+      // Don't claim the account is missing if the check failed.
+      if (ataState.owner !== owner) ataState = { owner, state: "unknown" };
+    }
+    renderFirstWinNote();
+  }
+
+  async function noteFirstWinIfNeeded(owner, lock) {
+    if (!owner) return;
+    try {
+      const state = await readTokenAccountState(owner, lock);
+      if (lock && lock.abandoned) return;
+      ataState = { owner, state };
+      renderFirstWinNote();
+      if (state === "missing") log("NOTE", FIRST_WIN_NOTE);
+    } catch (_) {
+      // A failed check must not stop the win.
+    }
+  }
+
+  function explorerAddress(addr) {
+    return "https://explorer.solana.com/address/" + addr + "?cluster=devnet";
+  }
+  function explorerTx(sig) {
+    return EXPLORER_TX + sig + "?cluster=devnet";
+  }
+
+  const B58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+  const SIG_RE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
+  // A block entry is only used if every field has the expected shape (the cache is local storage).
+  function validFeedBlock(b) {
+    return !!b && typeof b === "object" && /^\d{1,20}$/.test(String(b.block)) && String(b.block) !== "0"
+      && typeof b.miner === "string" && B58_RE.test(b.miner)
+      && /^\d{1,20}$/.test(String(b.reward))
+      && typeof b.sig === "string" && SIG_RE.test(b.sig)
+      && (b.time == null || Number.isFinite(b.time));
+  }
+
+  function loadFeedCache() {
+    try {
+      const raw = storageGet(FEED_CACHE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved || typeof saved !== "object") return;
+      if (saved.bySig && typeof saved.bySig === "object") {
+        for (const [k, v] of Object.entries(saved.bySig)) {
+          if (!SIG_RE.test(k)) continue;
+          if (v === null || (validFeedBlock(v) && v.sig === k)) feedBySig[k] = v;
+        }
+      }
+      if (Array.isArray(saved.blocks) && Blocks) feedBlocks = Blocks.mergeBlocks([], saved.blocks.filter(validFeedBlock));
+    } catch (_) {
+      feedBySig = {};
+      feedBlocks = [];
+    }
+  }
+
+  function saveFeedCache() {
+    try {
+      const keys = Object.keys(feedBySig);
+      if (keys.length > 80) {
+        const keep = {};
+        for (const k of keys.slice(-80)) keep[k] = feedBySig[k];
+        feedBySig = keep;
+      }
+      storageSet(FEED_CACHE_KEY, JSON.stringify({ bySig: feedBySig, blocks: feedBlocks.slice(0, FEED_SIG_LIMIT) }));
+    } catch (_) {}
+  }
+
+  function addFeedLink(parent, href, text) {
+    const a = document.createElement("a");
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = text;
+    parent.appendChild(a);
+    return a;
+  }
+
+  function renderBlockRow(list, b, opts) {
+    const li = document.createElement("li");
+    const block = document.createElement("span");
+    block.className = "fb";
+    block.textContent = "Block #" + b.block;
+    li.appendChild(block);
+    const who = document.createElement("span");
+    if (opts && opts.tx) {
+      addFeedLink(who, explorerTx(b.sig), "View transaction");
+    } else {
+      addFeedLink(who, explorerAddress(b.miner), Blocks ? Blocks.shortAddress(b.miner) : b.miner);
+    }
+    li.appendChild(who);
+    const reward = document.createElement("span");
+    reward.className = "fr";
+    reward.textContent = (Blocks ? Blocks.formatSumo(b.reward) : b.reward) + " SUMO";
+    li.appendChild(reward);
+    const when = document.createElement("span");
+    when.className = "ft";
+    when.textContent = Blocks ? Blocks.timeAgo(b.time) : "";
+    li.appendChild(when);
+    list.appendChild(li);
+  }
+
+  function renderFeed() {
+    if (!el.feedList) return;
+    el.feedList.replaceChildren();
+    const shown = feedBlocks.slice(0, FEED_SHOW);
+    for (const b of shown) renderBlockRow(el.feedList, b, null);
+    if (!el.feedStatus) return;
+    if (feedProblem && !shown.length) el.feedStatus.textContent = feedProblem;
+    else if (!shown.length && feedLoaded) el.feedStatus.textContent = "No mined blocks found in the latest devnet transactions.";
+    else if (!shown.length) el.feedStatus.textContent = "Loading recent blocks…";
+    else if (feedProblem) el.feedStatus.textContent = feedProblem;
+    else el.feedStatus.textContent = "";
+  }
+
+  function renderYourBlocks() {
+    if (!el.yourBlocks) return;
+    const owner = conn ? conn.address : "";
+    el.yourBlocks.hidden = !owner;
+    if (!owner) return;
+    const mine = Blocks ? Blocks.blocksForWallet(feedBlocks, owner) : feedBlocks.filter((b) => b.miner === owner);
+    const total = Blocks ? Blocks.sumRewards(mine) : 0n;
+    el.yourSummary.textContent = mine.length
+      ? mine.length + (mine.length === 1 ? " block" : " blocks") + ", " + (Blocks ? Blocks.formatSumo(total) : total) + " SUMO"
+      : "";
+    el.yourList.replaceChildren();
+    for (const b of mine) renderBlockRow(el.yourList, b, { tx: true });
+    if (feedProblem && !feedBlocks.length) el.yourStatus.textContent = feedProblem;
+    else if (!mine.length && feedLoaded) el.yourStatus.textContent = "None of this wallet's blocks are in the recent history checked.";
+    else if (!feedLoaded) el.yourStatus.textContent = "Loading your blocks…";
+    else el.yourStatus.textContent = "";
+    el.yourNote.textContent = "Only blocks in the latest " + FEED_SIG_LIMIT + " transactions on the $SUMO config account are checked. Older wins are not listed.";
+  }
+
+  function isRateLimited(e) {
+    return /HTTP 429|429|rate.?limit/i.test(String((e && e.message) || e || ""));
+  }
+
+  async function refreshFeed() {
+    if (feedBusy || !Blocks) return;
+    if (document.hidden) return;
+    feedBusy = true;
+    try {
+      const sigs = await S.rpc(rpcUrl, "getSignaturesForAddress", [settings.config, { limit: FEED_SIG_LIMIT, commitment: "confirmed" }]);
+      if (!Array.isArray(sigs)) throw new Error("Unexpected signature list.");
+      const found = [];
+      let fetched = 0;
+      for (const s of sigs) {
+        if (!s || !s.signature) continue;
+        if (s.err) { feedBySig[s.signature] = null; continue; }
+        if (Object.prototype.hasOwnProperty.call(feedBySig, s.signature)) {
+          if (feedBySig[s.signature]) found.push(feedBySig[s.signature]);
+          continue;
+        }
+        // Gentle: fetch unknown transactions one at a time.
+        const tx = await S.rpc(rpcUrl, "getTransaction", [s.signature, { encoding: "json", commitment: "confirmed", maxSupportedTransactionVersion: 0 }]);
+        fetched++;
+        // Not available yet: don't remember it as "not a block", so the next refresh tries again.
+        if (!tx) continue;
+        const parsed = Blocks.parseMinedTransaction(tx, s.signature);
+        feedBySig[s.signature] = parsed;
+        if (parsed) found.push(parsed);
+        if (fetched >= FEED_SIG_LIMIT) break;
+      }
+      feedBlocks = Blocks.mergeBlocks(feedBlocks, found).slice(0, FEED_SIG_LIMIT);
+      feedLoaded = true;
+      feedProblem = "";
+      feedDelay = FEED_MS;
+      saveFeedCache();
+    } catch (e) {
+      feedLoaded = true;
+      feedProblem = isRateLimited(e)
+        ? "Recent blocks are temporarily unavailable because devnet is rate-limiting requests. Trying again shortly."
+        : "Recent blocks could not be loaded from devnet. Trying again shortly.";
+      feedDelay = Math.min(feedDelay * 2, 180000);
+    } finally {
+      feedBusy = false;
+      renderFeed();
+      renderYourBlocks();
+    }
+  }
+
+  function scheduleFeed() {
+    if (feedTimer) clearTimeout(feedTimer);
+    feedTimer = setTimeout(async () => {
+      await refreshFeed();
+      scheduleFeed();
+    }, feedDelay);
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshFeed().catch(() => {});
+  });
 
   // ---- Settings modal & below-card drawers ----
   let settingsLastFocus = null;
@@ -1529,6 +1821,7 @@
   el.btnPayoutConfirm.addEventListener("click", () => {
     if (!pendingPayout) return;
     payout = pendingPayout;
+    refreshFirstWinNote().catch(() => {});
     storageSet(LS_PAYOUT, payout);
     pendingPayout = null;
     el.payoutInput.value = "";
@@ -1740,6 +2033,11 @@
     }
     return null;
   }).then(function () {
+    loadFeedCache();
+    renderFeed();
+    renderYourBlocks();
+    refreshFeed().then(scheduleFeed, scheduleFeed);
+    refreshFirstWinNote().catch(() => {});
     return loadChain().then(function () {
       log("CHAIN", "Loaded block #" + chain.blocksMined + ", difficulty " + chain.difficultyBits.toFixed(1) + " bits.");
     }, function (e) {

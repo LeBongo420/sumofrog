@@ -169,6 +169,8 @@ MAIN_HTML = f"""<main class="stage" id="main">
         </div>
 
         <p class="card-note" id="mode-note" role="note">Your wallet asks you to approve each block you win.</p>
+        <p class="card-note first-win" id="first-win-note" role="note" hidden></p>
+        <p class="approval-result" id="approval-result" role="status" aria-live="polite" hidden></p>
         <p class="reason-text" id="start-reason" hidden></p>
 
         <div class="alert-box alert-warn" id="approval-notice" role="status" aria-live="polite" hidden>
@@ -225,6 +227,21 @@ MAIN_HTML = f"""<main class="stage" id="main">
         <div class="tile"><span class="label">Devnet block</span><span class="tile-v" id="block-num">—</span></div>
         <div class="tile"><span class="label">Difficulty</span><span class="tile-v" id="difficulty">—</span></div>
       </div>
+
+      <section class="feed" id="recent-blocks" aria-labelledby="recent-blocks-title">
+        <h2 class="feed-title" id="recent-blocks-title">Recent blocks</h2>
+        <p class="feed-status" id="feed-status" role="status">Loading recent blocks…</p>
+        <ol class="feed-list" id="feed-list"></ol>
+        <p class="feed-note" id="feed-note">Read from Solana devnet. Refreshes about every 45 seconds.</p>
+      </section>
+
+      <section class="feed" id="your-blocks" aria-labelledby="your-blocks-title" hidden>
+        <h2 class="feed-title" id="your-blocks-title">Your blocks</h2>
+        <p class="feed-summary" id="your-blocks-summary"></p>
+        <p class="feed-status" id="your-blocks-status" role="status"></p>
+        <ol class="feed-list" id="your-blocks-list"></ol>
+        <p class="feed-note" id="your-blocks-note"></p>
+      </section>
 
       <p class="notice mobile-notice" role="note"><strong>Devnet</strong> Test $SUMO has no monetary value.</p>
       <p class="mobile-credit">Author: lebongo420 · Coin logo by Pixy</p>
@@ -327,6 +344,7 @@ SETTINGS_MODAL = """<div class="settings-backdrop" id="settings-backdrop" hidden
 MINE_SCRIPTS = """<script src="stats/sumo_config.js"></script>
 <script src="mine/sha256.js"></script>
 <script src="mine/solana.js"></script>
+<script src="mine/blocks.js"></script>
 <script src="mine/wallet-connect.js"></script>
 <script src="mine/mine.js"></script>
 """

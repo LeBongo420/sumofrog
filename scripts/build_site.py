@@ -550,7 +550,7 @@ IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 DEVNET_HOST = "api.devnet.solana.com"
 # Web files copied into a publish folder. Source markdown, fonts and screens stay out.
 DOCS_PUBLISH = (
-    "index.html", "mining-guide.html", "whitepaper.html", "app.css", "wallet-page.js",
+    "index.html", "mining-guide.html", "whitepaper.html", "roadmap.html", "app.css", "wallet-page.js",
     "sumo_logo.png", "sumo_frog_icon.png", "sumo_frog.png",
     "favicon-16.png", "favicon-32.png", "apple-touch-icon.png",
     "metadata.json",
@@ -564,7 +564,7 @@ STATS_PUBLISH = (
 STATS_ASSET_FILES = tuple(n for n in STATS_PUBLISH if n != "index.html")
 # Hidden browser-miner test page (unlinked from homepage). Copied as docs/mine/* when staging.
 MINE_PUBLISH = (
-    "index.html", "mine.js", "worker.js", "sha256.js", "solana.js", "wallet-connect.js",
+    "index.html", "mine.js", "worker.js", "sha256.js", "solana.js", "blocks.js", "wallet-connect.js",
 )
 
 
@@ -996,6 +996,34 @@ svg.fill{fill:currentColor;stroke:none}
   .section-card{padding:14px 14px;border-radius:14px}
   .stats-grid .card b{font-size:18px}
 }
+
+/* Roadmap */
+.road-h{margin:0 0 12px;font-size:17px;font-weight:650;color:var(--fg)}
+.roadmap{list-style:none;padding:0;margin:0 0 22px 8px;border-left:2px solid var(--line)}
+.rm{display:flex;gap:14px;align-items:baseline;padding:0 0 16px 22px;position:relative;color:var(--fg);font-size:15px;line-height:1.45}
+.rm::before{content:"";position:absolute;left:-8px;top:6px;width:14px;height:14px;border-radius:50%;background:var(--card);border:3px solid var(--soft)}
+.rm.done::before{background:var(--fg);border-color:var(--fg)}
+.rm .status{flex:0 0 78px;font:700 12px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;padding:6px 0;text-align:center;border-radius:4px;border:1px solid var(--fg);color:var(--fg)}
+.rm.done .status{background:var(--fg);color:#ffffff;border-color:var(--fg)}
+.fine{color:var(--soft);font-size:14px;line-height:1.5;margin:8px 0 0}
+
+/* Recent blocks and your blocks */
+.feed{width:460px;max-width:100%;margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px 12px;text-align:left}
+.feed[hidden]{display:none}
+.feed-title{margin:0 0 8px;font-size:16px;font-weight:650;color:var(--fg)}
+.feed-status,.feed-summary,.feed-note{margin:0;font-size:13px;line-height:1.45;color:var(--soft)}
+.feed-summary{color:var(--fg);font-weight:600;margin-bottom:6px}
+.feed-note{margin-top:8px}
+.feed-list{list-style:none;margin:8px 0 0;padding:0}
+.feed-list li{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px;color:var(--fg)}
+.feed-list .fb{font-weight:650;font-variant-numeric:tabular-nums}
+.feed-list a{color:var(--accent);text-decoration:underline;text-underline-offset:2px;font-family:"JetBrains Mono",ui-monospace,monospace}
+.feed-list .fr{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+.feed-list .ft{grid-column:2 / 4;color:var(--soft);font-size:12.5px}
+.first-win{text-align:left;border:1px solid var(--line);border-left:4px solid var(--fg);border-radius:10px;padding:8px 10px;background:var(--panel);color:var(--fg)}
+.first-win[hidden],.approval-result[hidden]{display:none}
+.approval-result{margin:10px 0 0;padding:10px 12px;border-radius:10px;border:1px solid var(--warn-border);border-left:4px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-fg);font-size:13.5px;line-height:1.45;font-weight:550}
+#status-badge{max-width:240px;white-space:normal}
 """
 
 
@@ -1010,6 +1038,7 @@ SVG_MINE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5a4 4 0
 SVG_STATS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>'
 SVG_GUIDE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5"/><path d="M8 7.5h8M8 11h6"/></svg>'
 SVG_PAPER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>'
+SVG_ROAD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>'
 SVG_GH = '<svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2.1c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.18-3.1-.12-.29-.51-1.46.11-3.05 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 5.74 0c2.19-1.49 3.15-1.18 3.15-1.18.62 1.59.23 2.76.11 3.05.74.81 1.18 1.84 1.18 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>'
 
 
@@ -1024,6 +1053,7 @@ def app_shell(title, current, main_html, *, prefix="", stats_href="stats/", extr
     mine_href = f"{prefix}index.html"
     guide_href = f"{prefix}mining-guide.html"
     wp_href = f"{prefix}whitepaper.html"
+    road_href = f"{prefix}roadmap.html"
 
     side_g1 = (
         nav_item("item", "mine", mine_href, SVG_MINE, "Mine")
@@ -1032,6 +1062,7 @@ def app_shell(title, current, main_html, *, prefix="", stats_href="stats/", extr
     side_g2 = (
         nav_item("item", "guide", guide_href, SVG_GUIDE, "Guide")
         + nav_item("item", "whitepaper", wp_href, SVG_PAPER, "Whitepaper")
+        + nav_item("item", "roadmap", road_href, SVG_ROAD, "Roadmap")
         + nav_item("item", "github", GITHUB, SVG_GH, "GitHub", external=True)
     )
     bottom = (
@@ -1039,6 +1070,7 @@ def app_shell(title, current, main_html, *, prefix="", stats_href="stats/", extr
         + nav_item("bitem", "stats", stats_href, SVG_STATS, "Stats")
         + nav_item("bitem", "guide", guide_href, SVG_GUIDE, "Guide")
         + nav_item("bitem", "whitepaper", wp_href, SVG_PAPER, "Whitepaper")
+        + nav_item("bitem", "roadmap", road_href, SVG_ROAD, "Roadmap")
         + nav_item("bitem", "github", GITHUB, SVG_GH, "GitHub", external=True)
     )
     wallet_scripts = ""
@@ -1093,7 +1125,51 @@ def app_shell(title, current, main_html, *, prefix="", stats_href="stats/", extr
 
 
 
+
+def roadmap_page():
+    """Short Done / Planned roadmap, in the same app shell as the other pages."""
+    done = [
+        "Program live on Solana devnet, with automated tests",
+        "Browser miner on the front page",
+        "Connect wallet, so you can mine with your own wallet",
+        "Phantom, Solflare and Backpack all working on devnet",
+        "Windows desktop miner (v0.6.4) with payout address and withdraw",
+        "Whitepaper, mining guide and a public devnet stats page",
+        "Yearly halving schedule: 20 SUMO per block, halving every 525,600 blocks",
+    ]
+    planned = [
+        "More testing and fixes on devnet",
+        "Mainnet launch, when ready",
+        "Optional tip jar",
+    ]
+    def items(kind, label, rows):
+        return "".join(
+            f'<li class="rm {kind}"><span class="status">{label}</span><span>{text}</span></li>'
+            for text in rows
+        )
+    main_html = (
+        '<main class="page-wrap" id="main">'
+        '<div class="page-head"><h1>Roadmap</h1>'
+        '<p class="page-sub">Where $SUMO is now, and what may come later.</p></div>'
+        '<div class="doc-card">'
+        '<h2 class="road-h">Done</h2>'
+        '<ul class="roadmap">' + items("done", "Done", done) + '</ul>'
+        '<h2 class="road-h">Planned</h2>'
+        '<ul class="roadmap">' + items("planned", "Planned", planned) + '</ul>'
+        '<p class="fine">No dates are set. Planned items may change. '
+        'This roadmap makes no claim about price, value or returns, and it does not promise a sale or a listing.</p>'
+        '</div>'
+        '<p class="notice mobile-notice" role="note"><strong>Devnet</strong> Test $SUMO has no monetary value.</p>'
+        '<p class="mobile-credit">Author: lebongo420 · Coin logo by Pixy</p>'
+        '</main>'
+    )
+    html = app_shell("Roadmap · Sumo Frog ($SUMO)", "roadmap", main_html)
+    open(os.path.join(ROOT, "docs", "roadmap.html"), "w", encoding="utf-8").write(html)
+    print("wrote docs/roadmap.html")
+
+
 def mine_page():
+
     """Rebuild docs/mine/index.html (hidden browser miner). JS assets live in docs/mine/."""
     gen = os.path.join(ROOT, "scripts", "gen_mine_page.py")
     if not os.path.isfile(gen):
@@ -1116,6 +1192,7 @@ def main(argv=None):
     home_page()
     whitepaper_page()
     guide_page()
+    roadmap_page()
     stats_page()
     write_app_css()
 
