@@ -83,6 +83,17 @@ def main():
         if line.startswith("OK "):
             ok(line[3:], True)
 
+    ph = subprocess.run(["node", os.path.join(ROOT, "tests", "browser_miner_phantom_checks.js")],
+                        cwd=ROOT, capture_output=True, text=True, timeout=120)
+    ok("browser_miner_phantom_checks.js exit 0", ph.returncode == 0)
+    if ph.returncode != 0:
+        print(ph.stdout); print(ph.stderr); raise SystemExit(1)
+    for line in ph.stdout.strip().splitlines():
+        if line.startswith("OK "):
+            ok(line[3:], True)
+        elif line.startswith("SKIP") or line.startswith("devnet"):
+            print(line)
+
     gen = open(os.path.join(ROOT, "scripts", "gen_mine_page.py"), encoding="utf-8").read()
     ok("scripts/gen_mine_page.py has no banned substring", re.search(r"nonc", gen, re.I) is None)
     app_css_path = os.path.join(ROOT, "docs", "app.css")

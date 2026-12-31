@@ -495,7 +495,21 @@ async function main() {
       for (const k of [ADDR1, CONFIG, MINT, ata, PROGRAM]) ok("transaction includes " + k.slice(0, 6) + "…", keys.includes(k));
       let o = 4 + 32 * nKeys + 32;
       const nIx = msg[o]; o += 1;
-      ok("transaction has exactly one instruction", nIx === 1);
+      ok("transaction has exactly three instructions: compute unit limit, compute unit price, mine_to", nIx === 3);
+      const CB = "ComputeBudget111111111111111111111111111111";
+      ok("ComputeBudget program is in the account keys", keys.includes(CB));
+      const cbProg = msg[o]; o += 1;
+      const cbAcc = msg[o]; o += 1;
+      const cbLen = msg[o]; o += 1;
+      const cbData = msg.subarray(o, o + cbLen); o += cbLen;
+      ok("first instruction is ComputeBudget SetComputeUnitLimit 100,000 with no accounts",
+        keys[cbProg] === CB && cbAcc === 0 && cbLen === 5 && cbData[0] === 2 && cbData.readUInt32LE(1) === 100000);
+      const cpProg = msg[o]; o += 1;
+      const cpAcc = msg[o]; o += 1;
+      const cpLen = msg[o]; o += 1;
+      const cpData = msg.subarray(o, o + cpLen); o += cpLen;
+      ok("second instruction is ComputeBudget SetComputeUnitPrice 1,000 micro-lamports with no accounts",
+        keys[cpProg] === CB && cpAcc === 0 && cpLen === 9 && cpData[0] === 3 && cpData.readBigUInt64LE(1) === 1000n);
       const progIdx = msg[o]; o += 1;
       const nAcc = msg[o]; o += 1;
       const accIdx = Array.from(msg.subarray(o, o + nAcc)); o += nAcc;

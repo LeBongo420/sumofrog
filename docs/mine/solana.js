@@ -369,12 +369,35 @@
   }
 
   // ---- unsigned transactions for a connected wallet (Wallet Standard) ----
-  // Builds the same mine_to message as buildMineToTx, but leaves the signature slots empty (all zeros).
+  // Builds the mine_to message, but leaves the signature slots empty (all zeros).
   // The connected wallet fills in its own signature; this page never sees its key.
+  // Two ComputeBudget instructions come first: our own compute unit limit and a small priority fee price.
+  // Phantom adds its own ComputeBudget instructions to a transaction that has none (seen 31 Dec 2026),
+  // which changed the message and made the wallet check refuse the win. Phantom's docs say an existing
+  // SetComputeUnitPrice stops it adding fee instructions. mine_to itself is unchanged.
+  const COMPUTE_BUDGET_PROGRAM = "ComputeBudget111111111111111111111111111111";
+  const LIGHTHOUSE_PROGRAM = "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95";
+  const WIN_COMPUTE_UNIT_LIMIT = 100000; // measured mine_to use on devnet: 39,992 CU including both ComputeBudget instructions
+  const WIN_COMPUTE_UNIT_PRICE = 1000n; // micro-lamports per CU: 100 lamports priority fee, 5,100 lamports total
+  // Most a connected-wallet win may cost in fees, base fee included.
+  const MAX_WIN_FEE_LAMPORTS = 1000000n; // 0.001 SOL
+  const BASE_FEE_LAMPORTS = 5000n;
+  const MAX_COMPUTE_UNIT_LIMIT = 1400000;
+  // Solana's default budget when a transaction has no SetComputeUnitLimit (used only for the fee cap).
+  const DEFAULT_CU_PER_INSTRUCTION = 200000;
+
+  function buildComputeUnitLimitIx(units) {
+    return { programId: COMPUTE_BUDGET_PROGRAM, keys: [], data: concatBytes([new Uint8Array([2]), u32LE(units)]) };
+  }
+  function buildComputeUnitPriceIx(microLamports) {
+    return { programId: COMPUTE_BUDGET_PROGRAM, keys: [], data: concatBytes([new Uint8Array([3]), u64LE(microLamports)]) };
+  }
+
   function buildUnsignedMineToTx(opts) {
     const { programId, feePayer, payout, config, mint, payoutAta, challenge, guess, recentBlockhash } = opts;
     const ix = buildMineToIx(programId, feePayer, payout, config, mint, payoutAta, challenge, guess);
-    const built = buildMessage(feePayer, ix.keys, [ix], recentBlockhash);
+    const ixs = [buildComputeUnitLimitIx(WIN_COMPUTE_UNIT_LIMIT), buildComputeUnitPriceIx(WIN_COMPUTE_UNIT_PRICE), ix];
+    const built = buildMessage(feePayer, ix.keys, ixs, recentBlockhash);
     const n = built.numRequiredSignatures;
     const empty = new Uint8Array(64 * n); // zero-filled signature slots
     const bytes = concatBytes([compactU16(n), empty, built.message]);
@@ -413,20 +436,164 @@
     return diff === 0;
   }
 
-  // Checks what the wallet handed back before anything is sent:
-  //  - the message is byte-for-byte the one we built (same fee payer, same mine_to instruction, same blockhash)
-  //  - the fee payer (account 0) is the connected wallet
-  //  - the fee payer's signature slot holds a valid Ed25519 signature over that message
+  // Checks what the wallet handed back before anything is sent.
+  // The returned message no longer has to be byte-for-byte the one we built, because wallets may add
+  // harmless instructions. Instead it is checked instruction by instruction:
+  //  - legacy format, exactly one required signature, and the fee payer (account 0) is the connected wallet
+  //  - the same recent blockhash
+  //  - every account we listed is still there with the same signer/writable flags
+  //  - every instruction we built is still there, unchanged (same program, accounts and data), and mine_to exactly once
+  //  - any extra instruction is only a ComputeBudget SetComputeUnitLimit / SetComputeUnitPrice,
+  //    or a Lighthouse assertion (program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95, first data byte 2 to 17)
+  //  - any extra account is read-only, not a signer, and used only by those allowed extra instructions
+  //  - the total fee stays at or below MAX_WIN_FEE_LAMPORTS
+  //  - the fee payer's signature slot holds a valid Ed25519 signature over the returned message
+  // On success the returned transaction (wallet changes included) is what gets submitted.
+  function parseLegacyMessage(msg) {
+    if (msg.length < 4) throw new Error("message is cut short");
+    if (msg[0] & 0x80) throw new Error("not a legacy transaction");
+    const header = { required: msg[0], readonlySigned: msg[1], readonlyUnsigned: msg[2] };
+    let o = 3;
+    const n = readCompactU16(msg, o); o = n.next;
+    if (n.value < 1 || n.value > 256) throw new Error("bad account count");
+    const keys = [];
+    for (let i = 0; i < n.value; i++) {
+      if (o + 32 > msg.length) throw new Error("message is cut short");
+      keys.push(b58encode(msg.slice(o, o + 32))); o += 32;
+    }
+    if (new Set(keys).size !== keys.length) throw new Error("duplicate account key");
+    if (o + 32 > msg.length) throw new Error("message is cut short");
+    const blockhash = b58encode(msg.slice(o, o + 32)); o += 32;
+    const ic = readCompactU16(msg, o); o = ic.next;
+    const instructions = [];
+    for (let i = 0; i < ic.value; i++) {
+      if (o >= msg.length) throw new Error("message is cut short");
+      const programIndex = msg[o++];
+      const ac = readCompactU16(msg, o); o = ac.next;
+      if (o + ac.value > msg.length) throw new Error("message is cut short");
+      const accountIndexes = Array.from(msg.slice(o, o + ac.value)); o += ac.value;
+      const dl = readCompactU16(msg, o); o = dl.next;
+      if (o + dl.value > msg.length) throw new Error("message is cut short");
+      const data = msg.slice(o, o + dl.value); o += dl.value;
+      if (programIndex >= keys.length || accountIndexes.some((k) => k >= keys.length)) throw new Error("account index out of range");
+      instructions.push({ programIndex, programId: keys[programIndex], accountIndexes, accounts: accountIndexes.map((k) => keys[k]), data });
+    }
+    if (o !== msg.length) throw new Error("unexpected bytes after the instructions");
+    if (header.required < 1 || header.required > keys.length) throw new Error("bad header");
+    if (header.readonlySigned > header.required) throw new Error("bad header");
+    if (header.readonlyUnsigned > keys.length - header.required) throw new Error("bad header");
+    const flags = keys.map((k, i) => {
+      const signer = i < header.required;
+      const writable = signer ? i < header.required - header.readonlySigned : i < keys.length - header.readonlyUnsigned;
+      return { key: k, signer, writable };
+    });
+    return { header, keys, flags, blockhash, instructions };
+  }
+
+  function ixKey(ix) {
+    return ix.programId + "|" + ix.accounts.join(",") + "|" + Array.from(ix.data).join(",");
+  }
+
+  function isMineTo(ix, programId) {
+    return ix.programId === programId && ix.data.length >= 8 && sameBytes(ix.data.slice(0, 8), MINE_TO_DISC);
+  }
+
+  const CHANGED = "The wallet changed the transaction before signing it. Nothing was sent.";
+
+  function checkWalletMessage(wantMsg, gotMsg, feePayer) {
+    let want, got;
+    try { want = parseLegacyMessage(wantMsg); } catch (e) { return "internal: " + e.message; }
+    try { got = parseLegacyMessage(gotMsg); } catch (e) { return CHANGED; }
+    const fee = pubkeyStr(feePayer);
+    if (got.header.required !== 1 || got.keys[0] !== fee) return CHANGED;
+    if (got.blockhash !== want.blockhash) return CHANGED;
+
+    // Accounts we listed must keep their signer/writable flags.
+    const gotFlags = new Map(got.flags.map((f) => [f.key, f]));
+    for (const f of want.flags) {
+      const g = gotFlags.get(f.key);
+      if (!g || g.signer !== f.signer || g.writable !== f.writable) return CHANGED;
+    }
+
+    // Every instruction we built must still be there unchanged.
+    const unmatched = got.instructions.slice();
+    for (const ix of want.instructions) {
+      const k = ixKey(ix);
+      const at = unmatched.findIndex((g) => ixKey(g) === k);
+      if (at === -1) return CHANGED;
+      unmatched.splice(at, 1);
+    }
+    const minePrograms = want.instructions.filter((ix) => ix.data.length >= 8 && sameBytes(ix.data.slice(0, 8), MINE_TO_DISC)).map((ix) => ix.programId);
+    if (minePrograms.length !== 1) return "internal: expected one mine_to instruction";
+    const mineProgram = minePrograms[0];
+    if (got.instructions.filter((ix) => isMineTo(ix, mineProgram)).length !== 1) return CHANGED;
+
+    // Whatever is left must be an allowed wallet addition.
+    const wantKeys = new Set(want.keys);
+    const allowedExtraAccounts = new Set();
+    const limits = got.instructions.filter((ix) => ix.programId === COMPUTE_BUDGET_PROGRAM && ix.data[0] === 2).length;
+    const prices = got.instructions.filter((ix) => ix.programId === COMPUTE_BUDGET_PROGRAM && ix.data[0] === 3).length;
+    if (limits > 1 || prices > 1) return CHANGED;
+    for (const ix of unmatched) {
+      if (ix.programId === COMPUTE_BUDGET_PROGRAM) {
+        if (ix.accountIndexes.length !== 0) return CHANGED;
+        if (ix.data.length === 5 && ix.data[0] === 2) continue;
+        if (ix.data.length === 9 && ix.data[0] === 3) continue;
+        return CHANGED;
+      }
+      if (ix.programId === LIGHTHOUSE_PROGRAM) {
+        if (ix.data.length < 1 || ix.data[0] < 2 || ix.data[0] > 17) return CHANGED;
+        for (const a of ix.accounts) allowedExtraAccounts.add(a);
+        continue;
+      }
+      return CHANGED;
+    }
+    allowedExtraAccounts.add(COMPUTE_BUDGET_PROGRAM);
+    allowedExtraAccounts.add(LIGHTHOUSE_PROGRAM);
+
+    // Extra accounts: read-only, not signers, and only there for the allowed extra instructions.
+    const usedByOthers = new Set();
+    for (const ix of got.instructions) {
+      // Allowed extra instructions (ComputeBudget limit/price, Lighthouse assertions) may bring their own accounts.
+      if (unmatched.indexOf(ix) !== -1) continue;
+      usedByOthers.add(ix.programId);
+      for (const a of ix.accounts) usedByOthers.add(a);
+    }
+    for (const f of got.flags) {
+      if (wantKeys.has(f.key)) continue;
+      if (f.signer || f.writable) return CHANGED;
+      if (!allowedExtraAccounts.has(f.key) || usedByOthers.has(f.key)) return CHANGED;
+    }
+
+    // Fee cap: base fee plus the priority fee (compute unit limit times price).
+    const priceIx = got.instructions.find((ix) => ix.programId === COMPUTE_BUDGET_PROGRAM && ix.data[0] === 3);
+    if (priceIx) {
+      const price = new DataView(priceIx.data.buffer, priceIx.data.byteOffset, priceIx.data.byteLength).getBigUint64(1, true);
+      const limitIx = got.instructions.find((ix) => ix.programId === COMPUTE_BUDGET_PROGRAM && ix.data[0] === 2);
+      let limit;
+      if (limitIx) {
+        limit = new DataView(limitIx.data.buffer, limitIx.data.byteOffset, limitIx.data.byteLength).getUint32(1, true);
+        if (limit > MAX_COMPUTE_UNIT_LIMIT) return CHANGED;
+      } else {
+        limit = Math.min(MAX_COMPUTE_UNIT_LIMIT, DEFAULT_CU_PER_INSTRUCTION * got.instructions.length);
+      }
+      const priority = (BigInt(limit) * price + 999999n) / 1000000n;
+      if (BASE_FEE_LAMPORTS * BigInt(got.header.required) + priority > MAX_WIN_FEE_LAMPORTS) {
+        return "The wallet changed the transaction before signing it: the network fee would be above 0.001 SOL. Nothing was sent.";
+      }
+    }
+    return "";
+  }
+
   async function checkWalletSignedTx(unsignedBytes, signedBytes, feePayer) {
     let want, got;
     try { want = splitTransaction(unsignedBytes); } catch (e) { return { ok: false, error: "internal: " + e.message }; }
     try { got = splitTransaction(signedBytes); } catch (_) { return { ok: false, error: "The wallet returned something that is not a Solana transaction." }; }
-    if (!sameBytes(want.message, got.message)) {
-      return { ok: false, error: "The wallet changed the transaction before signing it. Nothing was sent." };
-    }
     if (got.signatures.length !== want.signatures.length) {
       return { ok: false, error: "The wallet returned the wrong number of signatures. Nothing was sent." };
     }
+    const problem = checkWalletMessage(want.message, got.message, feePayer);
+    if (problem) return { ok: false, error: problem };
     const msg = got.message;
     // message: 3 header bytes, compact account count, then 32-byte account keys (fee payer first)
     const count = readCompactU16(msg, 3);
@@ -586,6 +753,7 @@
     findProgramAddress, associatedTokenAddress, decodeConfig,
     buildMessage, signTransaction, buildMineToIx, buildSystemTransferIx, buildMineToTx, buildSweepTx,
     buildUnsignedMineToTx, splitTransaction, checkWalletSignedTx,
+    COMPUTE_BUDGET_PROGRAM, LIGHTHOUSE_PROGRAM, WIN_COMPUTE_UNIT_LIMIT, WIN_COMPUTE_UNIT_PRICE, MAX_WIN_FEE_LAMPORTS,
     validatePayoutAddress, validateRpcUrl, verifyDevnetRpc, rpc, pubkeyStr, encodePubkey,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

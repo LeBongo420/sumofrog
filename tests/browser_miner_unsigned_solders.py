@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Solders reference for the connected-wallet (unsigned) mine_to transaction.
+"""Solders reference for the connected-wallet (unsigned) win transaction.
 
-Builds the mine_to message with solders from the vector in /tmp/sumo_tx2.json (or the built-in copy of it),
+Builds the win message with solders from the vector in /tmp/sumo_tx2.json (or the built-in copy of it):
+ComputeBudget SetComputeUnitLimit (100,000), SetComputeUnitPrice (1,000 micro-lamports), then mine_to.
 then prints JSON: the unsigned transaction bytes (one empty signature slot + message) and the same
 transaction signed by the fee-payer test key, plus which signature slot the fee payer fills.
 Used by tests/browser_miner_crosscheck.js. Offline only; no network.
@@ -48,7 +49,10 @@ def build(v, fee_is_payout):
         AccountMeta(ATA_PROG, False, False),
         AccountMeta(SYSTEM, False, False),
     ])
-    msg = Message.new_with_blockhash([ix], fee_payer, Hash.from_string(v["blockhash"]))
+    compute_budget = Pubkey.from_string("ComputeBudget111111111111111111111111111111")
+    cu_limit = Instruction(compute_budget, bytes([2]) + (100000).to_bytes(4, "little"), [])
+    cu_price = Instruction(compute_budget, bytes([3]) + (1000).to_bytes(8, "little"), [])
+    msg = Message.new_with_blockhash([cu_limit, cu_price, ix], fee_payer, Hash.from_string(v["blockhash"]))
     unsigned = Transaction.populate(msg, [Signature.default()])
     signed = Transaction.new_unsigned(msg)
     signed.sign([kp], Hash.from_string(v["blockhash"]))

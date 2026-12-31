@@ -205,8 +205,10 @@ function fromHex(h) { return Uint8Array.from(Buffer.from(h, "hex")); }
       if ((await S.checkWalletSignedTx(u.bytes, signed, other)).ok) throw new Error(label + ": wrong fee payer accepted");
       console.log("OK unsigned mine_to (" + label + ") matches solders unsigned bytes; signed by test key matches solders signed bytes and slot 0");
     }
-    if (ref.separate_payout.signed_hex !== vec.tx_hex) throw new Error("solders signed tx differs from stored vector");
-    console.log("OK solders signed reference equals the stored vector tx");
+    // The stored vector is the plain mine_to transaction (checked above against buildMineToTx). The connected-wallet
+    // transaction now starts with SetComputeUnitLimit and SetComputeUnitPrice, so it must differ from that vector.
+    if (ref.separate_payout.signed_hex === vec.tx_hex) throw new Error("connected-wallet tx lacks the ComputeBudget instructions");
+    console.log("OK connected-wallet solders reference carries the ComputeBudget instructions, unlike the plain stored vector");
   }
 
   if (!/href="app\.css"/.test(html) || !/class="app"/.test(html) || !/id="mine-title"/.test(html) || !/id="btn-settings"/.test(html) || /noindex/i.test(html)) {

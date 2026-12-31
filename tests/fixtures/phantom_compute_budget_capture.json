@@ -1,0 +1,304 @@
+{
+  "savedAt": "2026-12-31T12:22:00.429Z",
+  "page": "http://127.0.0.1:8787/",
+  "walletName": "Phantom",
+  "walletAddress": "Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP",
+  "block": "78",
+  "challenge": "3zMxxw1mCULuLVmjKJFiDMWrPCTdGqe2cudNNGYCwXwQ",
+  "target": "162750627403",
+  "guess": "2218646736580956643",
+  "guessSource": "known winning guess from block #78 attempt",
+  "payoutAta": "9se5xK356NrbQTTVNFNaeqR9f3r5NEdFYEd7HXktdQZM",
+  "recentBlockhash": "bCTCKMbLW1FuC7m4gEwRtB4FRvs8LnUJkfMs9696L96",
+  "simulation": {
+    "err": null,
+    "unitsConsumed": 39692,
+    "logs": [
+      "Program 6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW invoke [1]",
+      "Program log: Instruction: MineTo",
+      "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL invoke [2]",
+      "Program log: Create",
+      "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+      "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 179 of 182232 compute units",
+      "Program return: TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA pQAAAAAAAAA=",
+      "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+      "Program 11111111111111111111111111111111 invoke [3]",
+      "Program 11111111111111111111111111111111 success",
+      "Program log: Initialize the associated token account",
+      "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+      "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 177143 compute units",
+      "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+      "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+      "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 174682 compute units",
+      "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+      "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 14909 of 189075 compute units",
+      "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL success",
+      "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+      "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 120 of 163667 compute units",
+      "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+      "Program data: 33lpgwHVBfFPAAAAAAAAANsLRyotCsTus0wJEWKr3HnqzjCiKgSBxJZ2xHGb/aqY49H8t3M3yh4AyBeoBAAAAAC4Vt9vAQAAS36x5CUAAADcSDZrAAAAAA==",
+      "Program 6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW consumed 39692 of 200000 compute units",
+      "Program 6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW success"
+    ]
+  },
+  "original": {
+    "base64": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAQI2wtHKi0KxO6zTAkRYqvceerOMKIqBIHElnbEcZv9qphgasQt0ugFFL36uEPE1ZE6zHsTl3wanpuzSs2mohrO8IPWd+2OMbcfsCZhSnuQAR1Z+xRz77FqXInz1AW35zzAkIiBvHa2perZGYtIYr3WBGmUgumbnGNwDcLvnTHZ1d4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpVIocuIqb/C865rZpCoKNCZjT5PyLnVCcan2s7pRKRs2MlyWPTiSJ8bs9ECkUjg2DC1oTmdr/EIQEjnvY2+n4WQjCsie/nA/33VLXJU2YJi4pyLKy8DATtOrl5Cq/mMXpAQYIAAADAQIFBwQwvnNSzuIVk7ssaS9gIP2i3E381XSr7y0QoM+IVQwlhf5Ewa/+PphYS+PR/LdzN8oe",
+    "decoded": {
+      "length": 417,
+      "signatures": [
+        "1111111111111111111111111111111111111111111111111111111111111111"
+      ],
+      "version": "legacy",
+      "messageOffset": 65,
+      "messageHex": "01000408db0b472a2d0ac4eeb34c091162abdc79eace30a22a0481c49676c4719bfdaa98606ac42dd2e80514bdfab843c4d5913acc7b13977c1a9e9bb34acda6a21acef083d677ed8e31b71fb026614a7b90011d59fb1473efb16a5c89f3d405b7e73cc0908881bc76b6a5ead9198b4862bdd604699482e99b9c63700dc2ef9d31d9d5de000000000000000000000000000000000000000000000000000000000000000006ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9548a1cb88a9bfc2f3ae6b6690a828d0998d3e4fc8b9d509c6a7dacee944a46cd8c97258f4e2489f1bb3d1029148e0d830b5a1399daff1084048e7bd8dbe9f85908c2b227bf9c0ff7dd52d7254d98262e29c8b2b2f03013b4eae5e42abf98c5e9010608000003010205070430be7352cee21593bb2c692f6020fda2dc4dfcd574abef2d10a0cf88550c2585fe44c1affe3e98584be3d1fcb77337ca1e",
+      "header": {
+        "numRequiredSignatures": 1,
+        "numReadonlySignedAccounts": 0,
+        "numReadonlyUnsignedAccounts": 4
+      },
+      "accountKeys": [
+        "Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP",
+        "7VNZhAWFCKjrZVKcbU2sXxT5mNAbzYh8qmtD7HfePabR",
+        "9se5xK356NrbQTTVNFNaeqR9f3r5NEdFYEd7HXktdQZM",
+        "AjCSGvVNV2FcDxGjMQbc2QEuJMx144XpuivkDX4e4Pad",
+        "11111111111111111111111111111111",
+        "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW",
+        "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+      ],
+      "recentBlockhash": "bCTCKMbLW1FuC7m4gEwRtB4FRvs8LnUJkfMs9696L96",
+      "instructions": [
+        {
+          "index": 0,
+          "programIdIndex": 6,
+          "programId": "6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW",
+          "programName": "$SUMO program",
+          "accountIndexes": [
+            0,
+            0,
+            3,
+            1,
+            2,
+            5,
+            7,
+            4
+          ],
+          "accounts": [
+            "Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP",
+            "Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP",
+            "AjCSGvVNV2FcDxGjMQbc2QEuJMx144XpuivkDX4e4Pad",
+            "7VNZhAWFCKjrZVKcbU2sXxT5mNAbzYh8qmtD7HfePabR",
+            "9se5xK356NrbQTTVNFNaeqR9f3r5NEdFYEd7HXktdQZM",
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+            "11111111111111111111111111111111"
+          ],
+          "dataHex": "be7352cee21593bb2c692f6020fda2dc4dfcd574abef2d10a0cf88550c2585fe44c1affe3e98584be3d1fcb77337ca1e",
+          "dataLength": 48,
+          "decoded": "mine_to challenge 3zMxxw1mCULuLVmjKJFiDMWrPCTdGqe2cudNNGYCwXwQ guess #2218646736580956643"
+        }
+      ],
+      "trailingBytes": 0,
+      "accountFlags": [
+        {
+          "index": 0,
+          "key": "Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP",
+          "signer": true,
+          "writable": true
+        },
+        {
+          "index": 1,
+          "key": "7VNZhAWFCKjrZVKcbU2sXxT5mNAbzYh8qmtD7HfePabR",
+          "signer": false,
+          "writable": true
+        },
+        {
+          "index": 2,
+          "key": "9se5xK356NrbQTTVNFNaeqR9f3r5NEdFYEd7HXktdQZM",
+          "signer": false,
+          "writable": true
+        },
+        {
+          "index": 3,
+          "key": "AjCSGvVNV2FcDxGjMQbc2QEuJMx144XpuivkDX4e4Pad",
+          "signer": false,
+          "writable": true
+        },
+        {
+          "index": 4,
+          "key": "11111111111111111111111111111111",
+          "signer": false,
+          "writable": false
+        },
+        {
+          "index": 5,
+          "key": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "signer": false,
+          "writable": false
+        },
+        {
+          "index": 6,
+          "key": "6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW",
+          "signer": false,
+          "writable": false
+        },
+        {
+          "index": 7,
+          "key": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "signer": false,
+          "writable": false
+        }
+      ]
+    }
+  },
+  "returned": {
+    "base64": "AdCB8p3SRASVIWJxOTN2Nnto99gB9uAh6zHnZrBwsJNM/tbMrbwQFBjBVtFZKK0mUXW0ILgT3bX8ASwceET7qwIBAAUJ2wtHKi0KxO6zTAkRYqvceerOMKIqBIHElnbEcZv9qphgasQt0ugFFL36uEPE1ZE6zHsTl3wanpuzSs2mohrO8IPWd+2OMbcfsCZhSnuQAR1Z+xRz77FqXInz1AW35zzAkIiBvHa2perZGYtIYr3WBGmUgumbnGNwDcLvnTHZ1d4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFSKHLiKm/wvOua2aQqCjQmY0+T8i51QnGp9rO6USkbNjJclj04kifG7PRApFI4NgwtaE5na/xCEBI572Nvp+FkDBkZv5SEXMv/srbpyw5vnvIzlu8X3EmssQ5s6QAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpCMKyJ7+cD/fdUtclTZgmLinIsrLwMBO06uXkKr+YxekDBwAJA9i4BQAAAAAABwAFAkANAwAFCAAAAwECCAYEML5zUs7iFZO7LGkvYCD9otxN/NV0q+8tEKDPiFUMJYX+RMGv/j6YWEvj0fy3czfKHg==",
+    "decoded": {
+      "length": 469,
+      "signatures": [
+        "5AndDAfukdMPcgoXGL6zJaiAKA8T11WT9zZoAc8bDJccihtkHpn25R9ZMRBJj6oh35RUuiT1TaqznQFRAXsm7bQM"
+      ],
+      "version": "legacy",
+      "messageOffset": 65,
+      "messageHex": "01000509db0b472a2d0ac4eeb34c091162abdc79eace30a22a0481c49676c4719bfdaa98606ac42dd2e80514bdfab843c4d5913acc7b13977c1a9e9bb34acda6a21acef083d677ed8e31b71fb026614a7b90011d59fb1473efb16a5c89f3d405b7e73cc0908881bc76b6a5ead9198b4862bdd604699482e99b9c63700dc2ef9d31d9d5de0000000000000000000000000000000000000000000000000000000000000000548a1cb88a9bfc2f3ae6b6690a828d0998d3e4fc8b9d509c6a7dacee944a46cd8c97258f4e2489f1bb3d1029148e0d830b5a1399daff1084048e7bd8dbe9f8590306466fe5211732ffecadba72c39be7bc8ce5bbc5f7126b2c439b3a4000000006ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a908c2b227bf9c0ff7dd52d7254d98262e29c8b2b2f03013b4eae5e42abf98c5e90307000903d8b805000000000007000502400d03000508000003010208060430be7352cee21593bb2c692f6020fda2dc4dfcd574abef2d10a0cf88550c2585fe44c1affe3e98584be3d1fcb77337ca1e",
+      "header": {
+        "numRequiredSignatures": 1,
+        "numReadonlySignedAccounts": 0,
+        "numReadonlyUnsignedAccounts": 5
+      },
+      "accountKeys": [
+        "Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP",
+        "7VNZhAWFCKjrZVKcbU2sXxT5mNAbzYh8qmtD7HfePabR",
+        "9se5xK356NrbQTTVNFNaeqR9f3r5NEdFYEd7HXktdQZM",
+        "AjCSGvVNV2FcDxGjMQbc2QEuJMx144XpuivkDX4e4Pad",
+        "11111111111111111111111111111111",
+        "6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW",
+        "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+        "ComputeBudget111111111111111111111111111111",
+        "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+      ],
+      "recentBlockhash": "bCTCKMbLW1FuC7m4gEwRtB4FRvs8LnUJkfMs9696L96",
+      "instructions": [
+        {
+          "index": 0,
+          "programIdIndex": 7,
+          "programId": "ComputeBudget111111111111111111111111111111",
+          "programName": "ComputeBudget",
+          "accountIndexes": [],
+          "accounts": [],
+          "dataHex": "03d8b8050000000000",
+          "dataLength": 9,
+          "decoded": "SetComputeUnitPrice 375000 micro-lamports"
+        },
+        {
+          "index": 1,
+          "programIdIndex": 7,
+          "programId": "ComputeBudget111111111111111111111111111111",
+          "programName": "ComputeBudget",
+          "accountIndexes": [],
+          "accounts": [],
+          "dataHex": "02400d0300",
+          "dataLength": 5,
+          "decoded": "SetComputeUnitLimit 200000"
+        },
+        {
+          "index": 2,
+          "programIdIndex": 5,
+          "programId": "6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW",
+          "programName": "$SUMO program",
+          "accountIndexes": [
+            0,
+            0,
+            3,
+            1,
+            2,
+            8,
+            6,
+            4
+          ],
+          "accounts": [
+            "Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP",
+            "Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP",
+            "AjCSGvVNV2FcDxGjMQbc2QEuJMx144XpuivkDX4e4Pad",
+            "7VNZhAWFCKjrZVKcbU2sXxT5mNAbzYh8qmtD7HfePabR",
+            "9se5xK356NrbQTTVNFNaeqR9f3r5NEdFYEd7HXktdQZM",
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+            "11111111111111111111111111111111"
+          ],
+          "dataHex": "be7352cee21593bb2c692f6020fda2dc4dfcd574abef2d10a0cf88550c2585fe44c1affe3e98584be3d1fcb77337ca1e",
+          "dataLength": 48,
+          "decoded": "mine_to challenge 3zMxxw1mCULuLVmjKJFiDMWrPCTdGqe2cudNNGYCwXwQ guess #2218646736580956643"
+        }
+      ],
+      "trailingBytes": 0,
+      "accountFlags": [
+        {
+          "index": 0,
+          "key": "Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP",
+          "signer": true,
+          "writable": true
+        },
+        {
+          "index": 1,
+          "key": "7VNZhAWFCKjrZVKcbU2sXxT5mNAbzYh8qmtD7HfePabR",
+          "signer": false,
+          "writable": true
+        },
+        {
+          "index": 2,
+          "key": "9se5xK356NrbQTTVNFNaeqR9f3r5NEdFYEd7HXktdQZM",
+          "signer": false,
+          "writable": true
+        },
+        {
+          "index": 3,
+          "key": "AjCSGvVNV2FcDxGjMQbc2QEuJMx144XpuivkDX4e4Pad",
+          "signer": false,
+          "writable": true
+        },
+        {
+          "index": 4,
+          "key": "11111111111111111111111111111111",
+          "signer": false,
+          "writable": false
+        },
+        {
+          "index": 5,
+          "key": "6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW",
+          "signer": false,
+          "writable": false
+        },
+        {
+          "index": 6,
+          "key": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "signer": false,
+          "writable": false
+        },
+        {
+          "index": 7,
+          "key": "ComputeBudget111111111111111111111111111111",
+          "signer": false,
+          "writable": false
+        },
+        {
+          "index": 8,
+          "key": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "signer": false,
+          "writable": false
+        }
+      ]
+    },
+    "decodeError": null,
+    "byteLength": 469
+  },
+  "walletError": null,
+  "check": {
+    "ok": false,
+    "error": "The wallet changed the transaction before signing it. Nothing was sent."
+  },
+  "diffText": "$SUMO Phantom signing diagnostic capture\nWallet: Phantom Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP\nBlock #78, guess #2218646736580956643 (known winning guess from block #78 attempt)\nChallenge: 3zMxxw1mCULuLVmjKJFiDMWrPCTdGqe2cudNNGYCwXwQ\ncheckWalletSignedTx: REJECTED: The wallet changed the transaction before signing it. Nothing was sent.\n\nORIGINAL base64:\nAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAQI2wtHKi0KxO6zTAkRYqvceerOMKIqBIHElnbEcZv9qphgasQt0ugFFL36uEPE1ZE6zHsTl3wanpuzSs2mohrO8IPWd+2OMbcfsCZhSnuQAR1Z+xRz77FqXInz1AW35zzAkIiBvHa2perZGYtIYr3WBGmUgumbnGNwDcLvnTHZ1d4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpVIocuIqb/C865rZpCoKNCZjT5PyLnVCcan2s7pRKRs2MlyWPTiSJ8bs9ECkUjg2DC1oTmdr/EIQEjnvY2+n4WQjCsie/nA/33VLXJU2YJi4pyLKy8DATtOrl5Cq/mMXpAQYIAAADAQIFBwQwvnNSzuIVk7ssaS9gIP2i3E381XSr7y0QoM+IVQwlhf5Ewa/+PphYS+PR/LdzN8oe\nRETURNED base64:\nAdCB8p3SRASVIWJxOTN2Nnto99gB9uAh6zHnZrBwsJNM/tbMrbwQFBjBVtFZKK0mUXW0ILgT3bX8ASwceET7qwIBAAUJ2wtHKi0KxO6zTAkRYqvceerOMKIqBIHElnbEcZv9qphgasQt0ugFFL36uEPE1ZE6zHsTl3wanpuzSs2mohrO8IPWd+2OMbcfsCZhSnuQAR1Z+xRz77FqXInz1AW35zzAkIiBvHa2perZGYtIYr3WBGmUgumbnGNwDcLvnTHZ1d4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFSKHLiKm/wvOua2aQqCjQmY0+T8i51QnGp9rO6USkbNjJclj04kifG7PRApFI4NgwtaE5na/xCEBI572Nvp+FkDBkZv5SEXMv/srbpyw5vnvIzlu8X3EmssQ5s6QAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpCMKyJ7+cD/fdUtclTZgmLinIsrLwMBO06uXkKr+YxekDBwAJA9i4BQAAAAAABwAFAkANAwAFCAAAAwECCAYEML5zUs7iFZO7LGkvYCD9otxN/NV0q+8tEKDPiFUMJYX+RMGv/j6YWEvj0fy3czfKHg==\n\nMessage identical: NO\nVersion: legacy -> legacy\nSignatures: 1 -> 1\nHeader: {\"numRequiredSignatures\":1,\"numReadonlySignedAccounts\":0,\"numReadonlyUnsignedAccounts\":4} -> {\"numRequiredSignatures\":1,\"numReadonlySignedAccounts\":0,\"numReadonlyUnsignedAccounts\":5}   [CHANGED]\nBlockhash: bCTCKMbLW1FuC7m4gEwRtB4FRvs8LnUJkfMs9696L96 -> bCTCKMbLW1FuC7m4gEwRtB4FRvs8LnUJkfMs9696L96\n\nAccount keys original (8):\n  [0] Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP signer writable\n  [1] 7VNZhAWFCKjrZVKcbU2sXxT5mNAbzYh8qmtD7HfePabR writable\n  [2] 9se5xK356NrbQTTVNFNaeqR9f3r5NEdFYEd7HXktdQZM writable\n  [3] AjCSGvVNV2FcDxGjMQbc2QEuJMx144XpuivkDX4e4Pad writable\n  [4] 11111111111111111111111111111111 readonly\n  [5] TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA readonly\n  [6] 6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW readonly\n  [7] ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL readonly\nAccount keys returned (9):\n  [0] Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP signer writable\n  [1] 7VNZhAWFCKjrZVKcbU2sXxT5mNAbzYh8qmtD7HfePabR writable\n  [2] 9se5xK356NrbQTTVNFNaeqR9f3r5NEdFYEd7HXktdQZM writable\n  [3] AjCSGvVNV2FcDxGjMQbc2QEuJMx144XpuivkDX4e4Pad writable\n  [4] 11111111111111111111111111111111 readonly  (System)\n  [5] 6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW readonly  ($SUMO program)\n  [6] ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL readonly  (Associated Token)\n  [7] ComputeBudget111111111111111111111111111111 readonly   [NEW]  (ComputeBudget)\n  [8] TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA readonly  (Token)\n\nOriginal instructions (1):\n  #0 6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW ($SUMO program)\n     accounts: Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP, Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP, AjCSGvVNV2FcDxGjMQbc2QEuJMx144XpuivkDX4e4Pad, 7VNZhAWFCKjrZVKcbU2sXxT5mNAbzYh8qmtD7HfePabR, 9se5xK356NrbQTTVNFNaeqR9f3r5NEdFYEd7HXktdQZM, TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA, ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL, 11111111111111111111111111111111\n     data: be7352cee21593bb2c692f6020fda2dc4dfcd574abef2d10a0cf88550c2585fe44c1affe3e98584be3d1fcb77337ca1e   => mine_to challenge 3zMxxw1mCULuLVmjKJFiDMWrPCTdGqe2cudNNGYCwXwQ guess #2218646736580956643\nReturned instructions (3):\n  #0 ComputeBudget111111111111111111111111111111 (ComputeBudget)\n     accounts: \n     data: 03d8b8050000000000   => SetComputeUnitPrice 375000 micro-lamports\n  #1 ComputeBudget111111111111111111111111111111 (ComputeBudget)\n     accounts: \n     data: 02400d0300   => SetComputeUnitLimit 200000\n  #2 6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW ($SUMO program)\n     accounts: Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP, Fk4G63K1UJkryUER1ZjvF2doi7YJ4uxuSqS63bsdFeUP, AjCSGvVNV2FcDxGjMQbc2QEuJMx144XpuivkDX4e4Pad, 7VNZhAWFCKjrZVKcbU2sXxT5mNAbzYh8qmtD7HfePabR, 9se5xK356NrbQTTVNFNaeqR9f3r5NEdFYEd7HXktdQZM, TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA, ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL, 11111111111111111111111111111111\n     data: be7352cee21593bb2c692f6020fda2dc4dfcd574abef2d10a0cf88550c2585fe44c1affe3e98584be3d1fcb77337ca1e   => mine_to challenge 3zMxxw1mCULuLVmjKJFiDMWrPCTdGqe2cudNNGYCwXwQ guess #2218646736580956643\n\nAdded instructions (in returned, not in original):\n  #0 ComputeBudget111111111111111111111111111111 (ComputeBudget) data 03d8b8050000000000 => SetComputeUnitPrice 375000 micro-lamports accounts \n  #1 ComputeBudget111111111111111111111111111111 (ComputeBudget) data 02400d0300 => SetComputeUnitLimit 200000 accounts \nMissing instructions (in original, not in returned):\n  (none)\nOriginal instruction order kept: all original instructions present",
+  "walletReturnedKeys": [
+    "signedTransaction"
+  ]
+}
