@@ -441,8 +441,10 @@
   // harmless instructions. Instead it is checked instruction by instruction:
   //  - legacy format, exactly one required signature, and the fee payer (account 0) is the connected wallet
   //  - the same recent blockhash
-  //  - every account we listed is still there with the same signer/writable flags
+  //  - every account we listed is still there with the same signer/writable flags (the order of keys does not matter;
+  //    accounts are compared by resolved public key)
   //  - every instruction we built is still there, unchanged (same program, accounts and data), and mine_to exactly once
+  //  - our own ComputeBudget limit and price may be changed or removed by the wallet (at most one of each), under the fee cap
   //  - any extra instruction is only a ComputeBudget SetComputeUnitLimit / SetComputeUnitPrice,
   //    or a Lighthouse assertion (program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95, first data byte 2 to 17)
   //  - any extra account is read-only, not a signer, and used only by those allowed extra instructions
@@ -508,16 +510,30 @@
     if (got.header.required !== 1 || got.keys[0] !== fee) return CHANGED;
     if (got.blockhash !== want.blockhash) return CHANGED;
 
-    // Accounts we listed must keep their signer/writable flags.
+    // ComputeBudget limit and price only affect compute and fees. Wallets such as Solflare replace our price,
+    // and removing the price can only lower the fee; removing the limit uses Solana's default budget.
+    // The fee cap below still applies to whatever is returned.
+    const isAdjustableBudget = (ix) => ix.programId === COMPUTE_BUDGET_PROGRAM && ix.accountIndexes.length === 0
+      && ((ix.data.length === 5 && ix.data[0] === 2) || (ix.data.length === 9 && ix.data[0] === 3));
+
+    // Accounts we listed must keep their signer/writable flags, wherever they are in the returned key list.
     const gotFlags = new Map(got.flags.map((f) => [f.key, f]));
     for (const f of want.flags) {
       const g = gotFlags.get(f.key);
+      if (!g && f.key === COMPUTE_BUDGET_PROGRAM && !f.signer && !f.writable
+          && !got.instructions.some((ix) => ix.programId === COMPUTE_BUDGET_PROGRAM)) {
+        // The wallet removed both ComputeBudget instructions and the now-unused program account.
+        const usedElsewhere = want.instructions.some((ix) => !isAdjustableBudget(ix)
+          && (ix.programId === COMPUTE_BUDGET_PROGRAM || ix.accounts.indexOf(COMPUTE_BUDGET_PROGRAM) !== -1));
+        if (!usedElsewhere) continue;
+      }
       if (!g || g.signer !== f.signer || g.writable !== f.writable) return CHANGED;
     }
 
-    // Every instruction we built must still be there unchanged.
+    // Every instruction we built must still be there unchanged, except our adjustable ComputeBudget instructions.
     const unmatched = got.instructions.slice();
     for (const ix of want.instructions) {
+      if (isAdjustableBudget(ix)) continue;
       const k = ixKey(ix);
       const at = unmatched.findIndex((g) => ixKey(g) === k);
       if (at === -1) return CHANGED;

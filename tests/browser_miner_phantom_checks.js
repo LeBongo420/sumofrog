@@ -207,7 +207,8 @@ async function signedTx(message, n, kp) {
   }
   {
     const v = await variant((t) => { t.ixs = t.ixs.filter((_, i) => i !== 1); });
-    ok("removing our SetComputeUnitPrice is rejected", (await S.checkWalletSignedTx(u.bytes, v.tx, payer)).ok === false);
+    const r = await S.checkWalletSignedTx(u.bytes, v.tx, payer);
+    ok("removing our SetComputeUnitPrice is accepted (only the base fee remains)", r.ok === true);
   }
   {
     const v = await variant((t) => { t.ixs.push({ programId: CB, keys: [], data: new Uint8Array([4, 1, 0, 0, 0]) }); });
@@ -245,6 +246,112 @@ async function signedTx(message, n, kp) {
   {
     // Captured Phantom signature checked against a different expected wallet.
     ok("real capture checked against another wallet is rejected", (await S.checkWalletSignedTx(orig, ret, payer)).ok === false);
+  }
+
+  // Solflare capture and wallet adjustments to our own ComputeBudget instructions.
+  {
+    const sf = JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "fixtures", "solflare_compute_budget_capture.json"), "utf8"));
+    const sfOrig = S.b64decode(sf.original.base64);
+    const sfRet = S.b64decode(sf.returned.base64);
+    const r = await S.checkWalletSignedTx(sfOrig, sfRet, sf.walletAddress);
+    ok("real Solflare capture (price replaced by 100000, read-only keys reordered) is accepted", r.ok === true);
+    ok("real Solflare capture: the returned transaction is what would be submitted", r.ok && r.base64 === sf.returned.base64);
+    const so = decode(sfOrig), sr = decode(sfRet);
+    ok("real Solflare capture fixture has the changed price and reordered read-only keys",
+      new DataView(sr.ixs[1].data.buffer, sr.ixs[1].data.byteOffset).getBigUint64(1, true) === 100000n
+      && JSON.stringify(so.keys) !== JSON.stringify(sr.keys)
+      && JSON.stringify(so.keys.slice().sort()) === JSON.stringify(sr.keys.slice().sort()));
+    const bad = Uint8Array.from(sfRet); bad[10] ^= 1;
+    ok("real Solflare capture with a bad signature is rejected", (await S.checkWalletSignedTx(sfOrig, bad, sf.walletAddress)).ok === false);
+  }
+  {
+    const cbLimit = (n) => { const d = new Uint8Array(5); d[0] = 2; new DataView(d.buffer).setUint32(1, n, true); return { programId: CB, keys: [], data: d }; };
+    const check = async (v) => S.checkWalletSignedTx(u.bytes, v.tx, payer);
+
+    // Permute the raw account key list without changing instruction accounts, then sign.
+    // Any permutation changes flags according to the fixed header boundaries.
+    const permute = async (order) => {
+      const d = decode(u.bytes);
+      const n = d.keys.length;
+      const keys = order.map((i) => d.keys[i]);
+      const remap = (old) => { const at = order.indexOf(old); if (at < 0) throw new Error("bad permutation"); return at; };
+      const m = S.splitTransaction(u.bytes).message;
+      const count = rc(m, 3);
+      const afterKeys = count.next + 32 * n;
+      let p = afterKeys + 32;
+      const ic = rc(m, p); p = ic.next;
+      const parts = [m.slice(0, count.next)];
+      for (const k of keys) parts.push(S.b58decode(k));
+      parts.push(m.slice(afterKeys, p));
+      for (let i = 0; i < ic.value; i++) {
+        const prog = m[p++];
+        const ac = rc(m, p); p = ac.next;
+        const acc = Array.from(m.slice(p, p + ac.value)); p += ac.value;
+        const dl = rc(m, p); p = dl.next;
+        parts.push(new Uint8Array([remap(prog)]), S.compactU16(ac.value), new Uint8Array(acc.map(remap)),
+          S.compactU16(dl.value), m.slice(p, p + dl.value));
+        p += dl.value;
+      }
+      const msg = S.concatBytes(parts);
+      return { tx: await signedTx(msg, 1, kp) };
+    };
+    const d = decode(u.bytes);
+    const idx = (k) => d.keys.indexOf(k);
+    const swapped = (a, b) => {
+      const order = d.keys.map((_, i) => i);
+      const i = idx(a), j = idx(b);
+      [order[i], order[j]] = [order[j], order[i]];
+      return order;
+    };
+
+    const reordered = await permute(swapped(CB, SUMO.program_id));
+    ok("reordering two read-only non-signer account keys is accepted", (await check(reordered)).ok === true);
+
+    const promoted = await permute(swapped(S.TOKEN_PROGRAM, SUMO.config));
+    const pd = decode(promoted.tx);
+    ok("flag test: reordering made the Token program writable and config read-only",
+      pd.flags[pd.keys.indexOf(S.TOKEN_PROGRAM)].writable === true && pd.flags[pd.keys.indexOf(SUMO.config)].writable === false);
+    const rp = await check(promoted);
+    ok("changing writable flags by reordering account keys is rejected", rp.ok === false && /changed the transaction/.test(rp.error));
+
+    const exact = await variant((t) => { t.ixs[1] = cbPrice(9950000n); }); // 100,000 CU -> 995,000 lamports + 5,000
+    ok("replacing our price with one giving exactly 0.001 SOL total is accepted", (await check(exact)).ok === true);
+    const over = await variant((t) => { t.ixs[1] = cbPrice(9950010n); });
+    const ro = await check(over);
+    ok("replacing our price with one pushing the total fee over 0.001 SOL is rejected", ro.ok === false && /0\.001 SOL/.test(ro.error));
+
+    const lim = await variant((t) => { t.ixs[0] = cbLimit(150000); });
+    ok("replacing our compute unit limit within the fee cap is accepted", (await check(lim)).ok === true);
+    const limOver = await variant((t) => { t.ixs[0] = cbLimit(1000000); t.ixs[1] = cbPrice(1000000n); });
+    ok("changing the limit and price together above the fee cap is rejected", (await check(limOver)).ok === false);
+
+    const second = await variant((t) => { t.ixs.splice(2, 0, cbPrice(100000n)); });
+    ok("a second SetComputeUnitPrice instruction is rejected", (await check(second)).ok === false);
+    const same = await variant((t) => { t.ixs.push(cbPrice(1000n)); });
+    ok("an identical duplicate SetComputeUnitPrice instruction is rejected", (await check(same)).ok === false);
+    const secondLimit = await variant((t) => { t.ixs.push(cbLimit(100000)); });
+    ok("a second SetComputeUnitLimit instruction is rejected", (await check(secondLimit)).ok === false);
+
+    const roles = await variant((t) => {
+      const k = t.ixs[2].keys;
+      [k[2], k[3]] = [k[3], k[2]]; // config and mint swapped
+    });
+    ok("mine_to accounts reordered into wrong roles (config and mint) is rejected", (await check(roles)).ok === false);
+    const roles2 = await variant((t) => {
+      const k = t.ixs[2].keys;
+      [k[5], k[6]] = [k[6], k[5]]; // Token program and ATA program swapped
+    });
+    ok("mine_to accounts reordered into wrong roles (Token and ATA programs) is rejected", (await check(roles2)).ok === false);
+
+    const noLimit = await variant((t) => { t.ixs.splice(0, 1); });
+    ok("removing our compute unit limit within the default-budget fee cap is accepted", (await check(noLimit)).ok === true);
+    const noLimitOver = await variant((t) => { t.ixs.splice(0, 1); t.ixs[0] = cbPrice(9000000n); });
+    ok("removing our limit with a price above the cap under the default budget is rejected", (await check(noLimitOver)).ok === false);
+    const none = await variant((t) => { t.ixs.splice(0, 2); });
+    ok("removing both ComputeBudget instructions and the unused ComputeBudget account is accepted", (await check(none)).ok === true);
+
+    const noMine = await variant((t) => { t.ixs.splice(2, 1); });
+    ok("removing mine_to is rejected", (await check(noMine)).ok === false);
   }
 
   // Devnet simulation of the new transaction (read-only; nothing is sent).
