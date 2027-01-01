@@ -1470,8 +1470,9 @@
   const FEED_SHOW = 8;
   const FEED_KEEP = 40; // Keep earlier cached wins for Your blocks without fetching more.
   const FEED_MS = 45000;
-  const FEED_CACHE_KEY = "sumo.mine.blockCache.v2";
-  const OLD_FEED_CACHE_KEY = "sumo.mine.blockCache.v1";
+  // v3: older caches may hold fake blocks from other programs, so they are dropped, not migrated.
+  const FEED_CACHE_KEY = "sumo.mine.blockCache.v3";
+  const OLD_FEED_CACHE_KEYS = ["sumo.mine.blockCache.v1", "sumo.mine.blockCache.v2"];
   let ataState = { owner: "", state: "unknown" };
   let feedBlocks = [];
   let feedBySig = {};
@@ -1543,48 +1544,32 @@
     return EXPLORER_TX + sig + "?cluster=devnet";
   }
 
-  const B58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-  const SIG_RE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
   // A block entry is only used if every field has the expected shape (the cache is local storage).
   function validFeedBlock(b) {
+    if (Blocks && Blocks.validFeedBlock) return Blocks.validFeedBlock(b);
     return !!b && typeof b === "object" && /^\d{1,20}$/.test(String(b.block))
-      && typeof b.miner === "string" && B58_RE.test(b.miner)
+      && typeof b.miner === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(b.miner)
       && /^\d{1,20}$/.test(String(b.reward))
-      && typeof b.sig === "string" && SIG_RE.test(b.sig)
+      && typeof b.sig === "string" && /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(b.sig)
       && (b.time == null || Number.isFinite(b.time));
   }
 
   function loadFeedCache() {
     try {
-      let raw = storageGet(FEED_CACHE_KEY);
-      let migrate = false;
-      if (!raw) {
-        raw = storageGet(OLD_FEED_CACHE_KEY);
-        migrate = !!raw;
-      }
+      for (const k of OLD_FEED_CACHE_KEYS) storageRemove(k);
+      const raw = storageGet(FEED_CACHE_KEY);
       if (!raw) return;
       const saved = JSON.parse(raw);
       if (!saved || typeof saved !== "object") return;
-      // v1 cached the post-mine count. Convert it instead of downloading those transactions again.
-      const convert = (v) => {
-        if (!migrate) return validFeedBlock(v) ? v : null;
-        if (!validFeedBlock(v) || BigInt(v.block) < 1n) return null;
-        return Object.assign({}, v, { block: (BigInt(v.block) - 1n).toString() });
-      };
       if (saved.bySig && typeof saved.bySig === "object") {
         for (const [k, v] of Object.entries(saved.bySig)) {
-          if (!SIG_RE.test(k)) continue;
+          if (!/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(k)) continue;
           if (v === null) { feedBySig[k] = null; continue; }
-          const c = convert(v);
-          if (c && c.sig === k) feedBySig[k] = c;
+          if (validFeedBlock(v) && v.sig === k) feedBySig[k] = v;
         }
       }
       if (Array.isArray(saved.blocks) && Blocks) {
-        feedBlocks = Blocks.mergeBlocks([], saved.blocks.map(convert).filter(Boolean)).slice(0, FEED_KEEP);
-      }
-      if (migrate) {
-        saveFeedCache();
-        storageRemove(OLD_FEED_CACHE_KEY);
+        feedBlocks = Blocks.mergeBlocks([], saved.blocks.filter(validFeedBlock)).slice(0, FEED_KEEP);
       }
     } catch (_) {
       feedBySig = {};
@@ -1686,6 +1671,7 @@
         rpc: (method, params) => S.rpc(rpcUrl, method, params),
         config: settings.config,
         cache: feedBySig,
+        programId: settings.program_id,
         initial,
         onUpdate: (parsed, cached) => {
           if (cached) {

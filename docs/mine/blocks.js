@@ -52,18 +52,50 @@
     return { block: block.toString(), miner, reward: reward.toString(), timestamp: Number(timestamp) };
   }
 
-  // Parse one getTransaction result. Failed transactions and non-mining transactions return null.
-  function parseMinedTransaction(tx, signature) {
+  const SUMO_PROGRAM_ID = "6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW";
+  const INVOKE_RE = /^Program ([1-9A-HJ-NP-Za-km-z]{32,44}) invoke \[(\d+)\]$/;
+  const EXIT_RE = /^Program ([1-9A-HJ-NP-Za-km-z]{32,44}) (?:success|failed: .*)$/;
+
+  // Read BlockMined events from transaction logs, tracking which program is running.
+  // "Program data:" is emitted by the program on top of the invoke stack, so an event only
+  // counts while that program is the SUMO program. Returns the events in log order, or null
+  // if the logs are truncated or the invoke stack does not add up (then nothing is trusted).
+  function sumoBlockEvents(logs, programId) {
+    const want = programId || SUMO_PROGRAM_ID;
+    const stack = [];
+    const events = [];
+    for (const line of logs) {
+      if (typeof line !== "string") continue;
+      if (line === "Log truncated") return null;
+      let m = INVOKE_RE.exec(line);
+      if (m) {
+        if (Number(m[2]) !== stack.length + 1) return null;
+        stack.push(m[1]);
+        continue;
+      }
+      m = EXIT_RE.exec(line);
+      if (m) {
+        if (!stack.length || stack[stack.length - 1] !== m[1]) return null;
+        stack.pop();
+        continue;
+      }
+      if (!line.startsWith("Program data: ")) continue;
+      if (!stack.length || stack[stack.length - 1] !== want) continue;
+      const ev = decodeBlockMined(line.slice("Program data: ".length));
+      if (ev) events.push(ev);
+    }
+    return events;
+  }
+
+  // Parse one getTransaction result. Failed transactions, non-mining transactions and
+  // lookalike events emitted by any program other than SUMO return null.
+  function parseMinedTransaction(tx, signature, programId) {
     if (!tx || !tx.meta || tx.meta.err) return null;
     const logs = tx.meta.logMessages;
     if (!Array.isArray(logs)) return null;
-    let found = null;
-    for (const line of logs) {
-      if (typeof line !== "string" || !line.startsWith("Program data: ")) continue;
-      const ev = decodeBlockMined(line.slice("Program data: ".length));
-      if (ev) { found = ev; break; }
-    }
-    if (!found) return null;
+    const events = sumoBlockEvents(logs, programId);
+    if (!events || !events.length) return null;
+    const found = events[0];
     const time = Number.isSafeInteger(tx.blockTime) ? tx.blockTime : found.timestamp;
     return {
       sig: String(signature || ""),
@@ -72,6 +104,37 @@
       reward: found.reward,
       time: Number.isFinite(time) ? time : null,
     };
+  }
+
+  function b58decode(s) {
+    if (typeof s !== "string" || !s.length) return null;
+    let n = 0n;
+    for (const c of s) {
+      const i = B58.indexOf(c);
+      if (i < 0) return null;
+      n = n * 58n + BigInt(i);
+    }
+    const bytes = [];
+    while (n > 0n) { bytes.unshift(Number(n & 255n)); n >>= 8n; }
+    for (const c of s) { if (c === "1") bytes.unshift(0); else break; }
+    return Uint8Array.from(bytes);
+  }
+
+  const B58_KEY_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+  const B58_SIG_RE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
+
+  // A block entry is only used if every field has the expected shape and the signature
+  // really is a 64-byte transaction signature (it becomes an explorer link).
+  function validFeedBlock(b) {
+    if (!b || typeof b !== "object") return false;
+    if (!/^\d{1,20}$/.test(String(b.block)) || !/^\d{1,20}$/.test(String(b.reward))) return false;
+    if (typeof b.miner !== "string" || !B58_KEY_RE.test(b.miner)) return false;
+    const miner = b58decode(b.miner);
+    if (!miner || miner.length !== 32) return false;
+    if (typeof b.sig !== "string" || !B58_SIG_RE.test(b.sig)) return false;
+    const sig = b58decode(b.sig);
+    if (!sig || sig.length !== 64) return false;
+    return b.time == null || Number.isFinite(b.time);
   }
 
   // Keep one entry per block number, newest block first.
@@ -205,7 +268,9 @@
         timing.spacing);
       // Not available yet: don't remember it as "not a block", so the next refresh tries again.
       if (!tx) continue;
-      const parsed = parseMinedTransaction(tx, s.signature);
+      let parsed = parseMinedTransaction(tx, s.signature, o.programId);
+      // Fresh entries get the same shape and signature checks as cached ones.
+      if (parsed && (!validFeedBlock(parsed) || parsed.sig !== s.signature)) parsed = null;
       cache[s.signature] = parsed;
       if (o.onUpdate) o.onUpdate(parsed, false);
     }
@@ -213,7 +278,7 @@
 
   const api = {
     FEED_LIMIT, FEED_TIMING, isRateLimited, loadFeed,
-    BLOCK_MINED_DISC, decodeBlockMined, parseMinedTransaction, mergeBlocks, blocksForWallet,
+    BLOCK_MINED_DISC, SUMO_PROGRAM_ID, decodeBlockMined, parseMinedTransaction, sumoBlockEvents, validFeedBlock, b58decode, mergeBlocks, blocksForWallet,
     sumRewards, formatSumo, shortAddress, timeAgo, tokenAccountState,
     classifyWalletApprovalError, approvalMessage, FIRST_WIN_NOTE, b58encode,
   };

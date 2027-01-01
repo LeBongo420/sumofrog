@@ -2027,7 +2027,7 @@ async function main() {
       ok("feed: asks only for the latest 10 config transactions", (await calls(p)).some((c) => c.method === "getSignaturesForAddress" && c.params[0] === CONFIG && c.params[1].limit === 10));
       const txCalls = (await calls(p)).filter((c) => c.method === "getTransaction").length;
       ok("feed: fetches each transaction once (" + txCalls + ")", txCalls === fx.length);
-      ok("feed: saves a cache for the next visit", !!(await p.ev("localStorage.getItem('sumo.mine.blockCache.v2')")));
+      ok("feed: saves a cache for the next visit", !!(await p.ev("localStorage.getItem('sumo.mine.blockCache.v3')")));
       ok("feed: your blocks stays hidden with no wallet", (await p.ev("document.getElementById('your-blocks').hidden")) === true);
       await p.close();
 
@@ -2041,22 +2041,47 @@ async function main() {
       ok("feed: later blocks fill in progressively", (await rows(p, "feed-list")).length === 5);
       await p.close();
 
-      const oldCache = { bySig: {}, blocks: [] };
-      for (const x of fx) {
-        const b = B.parseMinedTransaction({ blockTime: x.blockTime, meta: x.meta }, x.signature);
-        const old = b ? Object.assign({}, b, { block: String(BigInt(b.block) + 1n) }) : null;
-        oldCache.bySig[x.signature] = old;
-        if (old) oldCache.blocks.push(old);
+      // Old caches (v1 and v2) may hold fake blocks from other programs: drop them and reload from devnet.
+      const poisoned = (bump) => {
+        const c = { bySig: {}, blocks: [] };
+        for (const x of fx) {
+          const b = B.parseMinedTransaction({ blockTime: x.blockTime, meta: x.meta }, x.signature);
+          c.bySig[x.signature] = b;
+          if (b) c.blocks.push(b);
+        }
+        const fake = Object.assign({}, c.blocks[0], { block: "999" });
+        c.blocks.unshift(fake);
+        if (bump) for (const b of c.blocks) if (b.block !== "999") b.block = String(BigInt(b.block) + 1n);
+        return c;
+      };
+      for (const oldKey of ["sumo.mine.blockCache.v1", "sumo.mine.blockCache.v2"]) {
+        p = await openPage({ feed: "fixture", feedSigs, feedTxs,
+          storage: { [oldKey]: JSON.stringify(poisoned(oldKey.endsWith("v1"))) } });
+        await waitFor(p, "localStorage.getItem('sumo.mine.blockCache.v3') !== null && document.querySelectorAll('#feed-list li').length === 5", 8000);
+        r = await rows(p, "feed-list");
+        const tag = oldKey.slice(-2);
+        ok("feed: " + tag + " cache with a fake block #999 is dropped, real blocks #80 to #76 load",
+          r.length === 5 && /^Block #80/.test(r[0]) && /^Block #76/.test(r[4]) && !r.some((t) => /#999/.test(t)));
+        ok("feed: " + tag + " cache is removed and its transactions are downloaded again",
+          (await calls(p)).filter((c) => c.method === "getTransaction").length === fx.length
+          && (await p.ev("localStorage.getItem('" + oldKey + "')")) === null
+          && !/999/.test(await p.ev("localStorage.getItem('sumo.mine.blockCache.v3') || ''")));
+        await p.close();
       }
-      p = await openPage({ feed: "fixture", feedSigs, feedTxs,
-        storage: { "sumo.mine.blockCache.v1": JSON.stringify(oldCache) } });
-      await waitFor(p, "localStorage.getItem('sumo.mine.blockCache.v2') !== null && document.querySelectorAll('#feed-list li').length === 5", 8000);
-      r = await rows(p, "feed-list");
-      ok("feed: old cached block numbers are corrected", r.length === 5 && /^Block #80/.test(r[0]) && /^Block #76/.test(r[4]));
-      ok("feed: old cache is reused without downloading transactions again",
-        (await calls(p)).filter((c) => c.method === "getTransaction").length === 0
-        && (await p.ev("localStorage.getItem('sumo.mine.blockCache.v1')")) === null);
-      await p.close();
+
+      // Fresh entries with an invalid signature are not shown or linked.
+      {
+        const badSig = "bad/../<script>";
+        p = await openPage({ feed: "fixture", feedSigs: [{ signature: badSig, err: null }].concat(feedSigs),
+          feedTxs: Object.assign({ [badSig]: feedTxs[feedSigs[0].signature] }, feedTxs) });
+        await waitFor(p, "document.querySelectorAll('#feed-list li').length === 5", 8000);
+        await new Promise((res) => setTimeout(res, 800));
+        r = await rows(p, "feed-list");
+        const hrefs = await p.ev("[...document.querySelectorAll('#feed-list a, #your-blocks-list a')].map(a => a.getAttribute('href')).join(' ')");
+        ok("feed: a fresh entry with an invalid signature is not shown (" + r.length + " rows)", r.length === 5 && /^Block #80/.test(r[0]));
+        ok("feed: no link contains the invalid signature", !/bad|<script|\.\.\//.test(hrefs));
+        await p.close();
+      }
 
       // Empty
       p = await openPage({ feed: "empty" });
@@ -2071,7 +2096,7 @@ async function main() {
       await p.close();
 
       // Broken cache must not break the page
-      p = await openPage({ configB64: configB64(78), feed: "empty", storage: { "sumo.mine.blockCache.v2": "{\"blocks\":[{\"block\":\"abc\",\"miner\":\"x\"}],\"bySig\":{}}" } });
+      p = await openPage({ configB64: configB64(78), feed: "empty", storage: { "sumo.mine.blockCache.v3": "{\"blocks\":[{\"block\":\"abc\",\"miner\":\"x\"}],\"bySig\":{}}" } });
       await sleep(1500);
       const bootLog = await logs(p);
       ok("feed: a damaged cache is ignored and the chain still loads", /Loaded block #/.test(bootLog) && !/ERROR/.test(bootLog)
@@ -2083,7 +2108,7 @@ async function main() {
       const cache = { bySig: {}, blocks: [] };
       for (const x of fx) { const b = B.parseMinedTransaction({ blockTime: x.blockTime, meta: x.meta }, x.signature); cache.bySig[x.signature] = b; if (b) cache.blocks.push(b); }
       p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { feed: "fixture", feedSigs, feedTxs,
-        storage: { "sumo.mine.blockCache.v2": JSON.stringify(cache) } }));
+        storage: { "sumo.mine.blockCache.v3": JSON.stringify(cache) } }));
       await clickConnect(p, "Mock Phantom");
       await waitFor(p, "!document.getElementById('your-blocks').hidden", 5000);
       ok("your blocks: shown once a wallet is connected", (await p.ev("document.getElementById('your-blocks').hidden")) === false);
@@ -2097,7 +2122,7 @@ async function main() {
       // Your blocks with wins: cache entries credited to the mock wallet's address
       for (const b of cache.blocks) if (b.miner === miner) b.miner = ADDR1;
       p = await openPage(miningCfg({ pubkeys: PUBKEYS, wallets: [phantom()] }, { feed: "fixture", feedSigs: [], feedTxs: {},
-        storage: { "sumo.mine.blockCache.v2": JSON.stringify(cache) } }));
+        storage: { "sumo.mine.blockCache.v3": JSON.stringify(cache) } }));
       await clickConnect(p, "Mock Phantom");
       await waitFor(p, "document.querySelectorAll('#your-blocks-list li').length > 0", 8000);
       r = await rows(p, "your-blocks-list");

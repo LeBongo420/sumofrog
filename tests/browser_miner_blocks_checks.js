@@ -215,5 +215,103 @@ function fakeRpc(options = {}) {
     ok("other RPC errors are reported without rapid retries", error && /HTTP 500/.test(error.message) && f.txIds().length === 1);
   }
 
+
+
+  // ---- Review 31 Dec: events must come from the SUMO program; fresh entries are validated ----
+  {
+    const SUMO = B.SUMO_PROGRAM_ID;
+    const FAKE = "Fake111111111111111111111111111111111111111";
+    const OTHER = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
+    const real = fixture.transactions.find((t) => t.signature === known[2][0]);
+    const dataLine = real.meta.logMessages.find((l) => l.startsWith("Program data: ") && B.decodeBlockMined(l.slice(14)));
+    const fakeLine = (() => {
+      const raw = Buffer.from(dataLine.slice(14), "base64");
+      raw.writeBigUInt64LE(1000n, 8); // would show as block #999
+      return "Program data: " + raw.toString("base64");
+    })();
+    const tx = (logs, err = null) => ({ blockTime: 1, meta: { err, logMessages: logs } });
+    const sig = real.signature;
+
+    ok("program id constant is the SUMO program", SUMO === "6h1PqXArg2Ap1CJdR1hXXWhqSrzkeboqi5cx1y44NvTW");
+    ok("genuine SUMO event is still parsed as block #80", (B.parseMinedTransaction(real, sig) || {}).block === "80");
+    ok("genuine SUMO event is parsed when the configured program id is passed",
+      (B.parseMinedTransaction(real, sig, SUMO) || {}).block === "80");
+    ok("genuine event is rejected if a different program id is configured", B.parseMinedTransaction(real, sig, FAKE) === null);
+
+    ok("fake-program top-level event is ignored",
+      B.parseMinedTransaction(tx(["Program " + FAKE + " invoke [1]", fakeLine, "Program " + FAKE + " success"]), sig) === null);
+    ok("fake-program event via CPI inside another program is ignored",
+      B.parseMinedTransaction(tx(["Program " + OTHER + " invoke [1]", "Program " + FAKE + " invoke [2]", fakeLine,
+        "Program " + FAKE + " success", "Program " + OTHER + " success"]), sig) === null);
+    ok("fake-program event before the real SUMO event does not replace it",
+      (B.parseMinedTransaction(tx(["Program " + FAKE + " invoke [1]", fakeLine, "Program " + FAKE + " success",
+        "Program " + SUMO + " invoke [1]", dataLine, "Program " + SUMO + " success"]), sig) || {}).block === "80");
+    ok("fake event emitted by a CPI child while SUMO is running is ignored",
+      B.parseMinedTransaction(tx(["Program " + SUMO + " invoke [1]", "Program " + FAKE + " invoke [2]", fakeLine,
+        "Program " + FAKE + " success", "Program " + SUMO + " success"]), sig) === null);
+    ok("event with no program on the stack is ignored", B.parseMinedTransaction(tx([dataLine]), sig) === null);
+    ok("event after SUMO finished is ignored",
+      B.parseMinedTransaction(tx(["Program " + SUMO + " invoke [1]", "Program " + SUMO + " success", dataLine]), sig) === null);
+    ok("program text inside a program log cannot fake an invoke",
+      B.parseMinedTransaction(tx(["Program " + FAKE + " invoke [1]", "Program log: Program " + SUMO + " invoke [2]", fakeLine,
+        "Program " + FAKE + " success"]), sig) === null);
+
+    // SUMO invoked via CPI by another program: depths shift by one, event still counts.
+    const cpiLogs = ["Program " + OTHER + " invoke [1]"];
+    for (const l of real.meta.logMessages) {
+      const m = /^Program (\S+) invoke \[(\d+)\]$/.exec(l);
+      cpiLogs.push(m ? "Program " + m[1] + " invoke [" + (Number(m[2]) + 1) + "]" : l);
+    }
+    cpiLogs.push("Program " + OTHER + " success");
+    ok("genuine SUMO event is parsed when SUMO is invoked via CPI",
+      cpiLogs.includes("Program " + SUMO + " invoke [2]") && (B.parseMinedTransaction(tx(cpiLogs), sig) || {}).block === "80");
+
+    ok("failed transaction with a genuine SUMO event is ignored",
+      B.parseMinedTransaction(tx(real.meta.logMessages, { InstructionError: [0, "x"] }), sig) === null);
+    ok("failed transaction with a fake event is ignored",
+      B.parseMinedTransaction(tx(["Program " + FAKE + " invoke [1]", fakeLine, "Program " + FAKE + " failed: custom error"]), sig, SUMO) === null);
+    ok("truncated logs are not trusted",
+      B.parseMinedTransaction(tx(real.meta.logMessages.concat(["Log truncated"])), sig) === null);
+    ok("logs whose invoke stack does not add up are not trusted",
+      B.parseMinedTransaction(tx(["Program " + SUMO + " invoke [1]", dataLine, "Program " + FAKE + " success"]), sig) === null
+      && B.parseMinedTransaction(tx(["Program " + SUMO + " invoke [2]", dataLine]), sig) === null);
+
+    // Fresh-entry validation
+    const good = B.parseMinedTransaction(real, sig);
+    ok("a genuine fresh entry passes validation", B.validFeedBlock(good) && good.sig === sig);
+    ok("signature decodes to 64 bytes and miner to 32 bytes", B.b58decode(sig).length === 64 && B.b58decode(good.miner).length === 32);
+    ok("bad signature strings fail validation",
+      !B.validFeedBlock(Object.assign({}, good, { sig: "bad/../<script>" }))
+      && !B.validFeedBlock(Object.assign({}, good, { sig: "2".repeat(70) }))
+      && !B.validFeedBlock(Object.assign({}, good, { sig: good.miner }))
+      && !B.validFeedBlock(Object.assign({}, good, { sig: "" })));
+
+    const loadOne = async (signature) => {
+      const cache = {};
+      const shown = [];
+      const f = fakeRpc({ sigs: [{ signature }] });
+      f.all.push({ signature, tx: real });
+      await B.loadFeed({ rpc: f.rpc, sleep: f.sleep, config: "config", cache, programId: SUMO,
+        onUpdate: (b) => { if (b) shown.push(b); } });
+      return { cache, shown };
+    };
+    const okLoad = await loadOne(sig);
+    ok("feed keeps a valid fresh entry", okLoad.shown.length === 1 && okLoad.shown[0].block === "80");
+    for (const bad of ["bad/../<script>", "2".repeat(70), good.miner]) {
+      const r = await loadOne(bad);
+      ok("feed drops a fresh entry whose signature is invalid (" + bad.slice(0, 16) + ")",
+        r.shown.length === 0 && r.cache[bad] === null);
+    }
+    {
+      const cache = {};
+      const shown = [];
+      const f = fakeRpc({ sigs: [{ signature: sig }] });
+      f.all.unshift({ signature: sig, tx: tx(["Program " + FAKE + " invoke [1]", fakeLine, "Program " + FAKE + " success"]) });
+      await B.loadFeed({ rpc: f.rpc, sleep: f.sleep, config: "config", cache, programId: SUMO,
+        onUpdate: (b) => { if (b) shown.push(b); } });
+      ok("feed does not show a fake-program block and remembers it as not a block", shown.length === 0 && cache[sig] === null);
+    }
+  }
+
   console.log("block history checks: " + passed + " passed");
 })().catch((e) => { console.error(e); process.exit(1); });
